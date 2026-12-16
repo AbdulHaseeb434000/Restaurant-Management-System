@@ -1,4 +1,4 @@
-from datetime import date, datetime
+from datetime import date, datetime, time
 from decimal import Decimal
 from typing import Annotated, Literal
 
@@ -31,6 +31,7 @@ class UserOut(ORM):
     full_name: str
     role: str
     is_active: bool
+    hourly_rate: Num = Decimal(0)
     created_at: datetime
 
 
@@ -40,6 +41,7 @@ class UserCreate(BaseModel):
     password: str = Field(min_length=6)
     role: Role = "cashier"
     is_active: bool = True
+    hourly_rate: NonNegNum = Decimal(0)
 
 
 class UserUpdate(BaseModel):
@@ -47,6 +49,7 @@ class UserUpdate(BaseModel):
     password: str | None = Field(default=None, min_length=6)
     role: Role | None = None
     is_active: bool | None = None
+    hourly_rate: NonNegNum | None = None
 
 
 class PasswordChange(BaseModel):
@@ -70,6 +73,11 @@ class SettingsBase(BaseModel):
     require_open_shift: bool = False
     blind_close: bool = True
     shift_variance_tolerance: NonNegNum = Decimal(0)
+    clock_in_early_minutes: int = Field(default=30, ge=0, le=240)
+    late_grace_minutes: int = Field(default=5, ge=0, le=120)
+    require_schedule_for_clock_in: bool = False
+    require_clock_in_for_till: bool = False
+    weekly_overtime_hours: Annotated[Decimal, Field(ge=0, le=168), PlainSerializer(lambda v: float(v), return_type=float, when_used="json")] = Decimal(48)
 
 
 class SettingsOut(SettingsBase, ORM):
@@ -742,6 +750,207 @@ class ShiftOut(ORM):
     review_notes: str
     expected_hidden: bool = False
     movements: list[CashMovementOut] = []
+
+
+# --------------------------------------------------------------------------- staff roster / time clock
+
+class StaffMemberOut(BaseModel):
+    id: int
+    full_name: str
+    role: str
+    hourly_rate: Num | None = None  # managers only
+
+
+class RosterShiftIn(BaseModel):
+    user_id: int
+    shift_date: date
+    start_time: time  # local business time; an end at or before the start ends the next day
+    end_time: time
+    break_minutes: int = Field(default=0, ge=0, le=600)
+    position: str = Field(default="", max_length=40)
+    notes: str = Field(default="", max_length=255)
+    publish: bool = False  # create as published straight away (ignored on update)
+
+
+class RosterShiftOut(BaseModel):
+    id: int
+    user_id: int
+    user_name: str
+    user_role: str
+    shift_date: date
+    start_at: datetime
+    end_at: datetime
+    start_time: str
+    end_time: str
+    break_minutes: int
+    paid_hours: Num
+    position: str
+    notes: str
+    status: str
+    published_at: datetime | None = None
+    estimated_cost: Num | None = None
+
+
+class RosterTotalsRow(BaseModel):
+    user_id: int | None = None
+    user_name: str | None = None
+    day: date | None = None
+    shifts: int
+    paid_hours: Num
+    estimated_cost: Num | None = None
+
+
+class RosterOut(BaseModel):
+    date_from: date
+    date_to: date
+    shifts: list[RosterShiftOut]
+    people: list[RosterTotalsRow]
+    days: list[RosterTotalsRow]
+    paid_hours: Num
+    estimated_cost: Num | None = None
+    shift_count: int
+
+
+class RosterRangeIn(BaseModel):
+    date_from: date
+    date_to: date
+    user_id: int | None = None
+
+
+class RosterCopyIn(BaseModel):
+    from_week: date  # any day in the week to copy (weeks run Monday-Sunday)
+    to_week: date
+
+
+class RosterCopySkipped(BaseModel):
+    user_name: str
+    shift_date: date
+    reason: str
+
+
+class RosterCopyOut(BaseModel):
+    created: int
+    skipped: list[RosterCopySkipped]
+
+
+class ClockIn(BaseModel):
+    user_id: int | None = None  # managers only: clock someone else in / out
+    notes: str = Field(default="", max_length=255)
+
+
+class TimeEntryOut(BaseModel):
+    id: int
+    user_id: int
+    user_name: str
+    user_role: str
+    work_date: date
+    clock_in_at: datetime
+    clock_out_at: datetime | None = None
+    status: str
+    on_break: bool
+    break_started_at: datetime | None = None
+    break_minutes: int
+    worked_hours: Num
+    roster_shift_id: int | None = None
+    scheduled_start: datetime | None = None
+    scheduled_end: datetime | None = None
+    position: str
+    late_minutes: int
+    is_late: bool
+    left_early_minutes: int
+    left_early: bool
+    needs_attention: bool
+    notes: str
+    edited_at: datetime | None = None
+    edited_by_name: str | None = None
+    edit_reason: str
+    approved_at: datetime | None = None
+    approved_by_name: str | None = None
+    cash_shifts: list[str] = []
+    estimated_cost: Num | None = None
+
+
+class ClockShiftOut(BaseModel):
+    id: int
+    start_at: datetime
+    end_at: datetime
+    position: str
+    break_minutes: int
+
+
+class ClockStatusOut(BaseModel):
+    user_id: int
+    user_name: str
+    clocked_in: bool
+    entry: TimeEntryOut | None = None
+    shift: ClockShiftOut | None = None
+    open_cash_shift: str | None = None
+    require_clock_in_for_till: bool
+
+
+class TimeEntryCreate(BaseModel):
+    user_id: int
+    clock_in_at: datetime
+    clock_out_at: datetime
+    break_minutes: int = Field(default=0, ge=0, le=1440)
+    roster_shift_id: int | None = None  # left out: linked to the matching rostered shift, if any
+    reason: str = Field(min_length=1, max_length=255)
+
+
+class TimeEntryUpdate(BaseModel):
+    clock_in_at: datetime | None = None
+    clock_out_at: datetime | None = None
+    break_minutes: int | None = Field(default=None, ge=0, le=1440)
+    roster_shift_id: int | None = None
+    unlink_roster_shift: bool = False  # set true to clear the link to a rostered shift
+    reason: str = Field(min_length=1, max_length=255)
+
+
+class ApproveIn(BaseModel):
+    entry_ids: list[int] = Field(min_length=1, max_length=500)
+
+
+class TimesheetRow(BaseModel):
+    user_id: int
+    user_name: str
+    user_role: str
+    scheduled_shifts: int
+    scheduled_hours: Num
+    entries: int
+    worked_hours: Num
+    break_hours: Num
+    difference_hours: Num
+    overtime_hours: Num
+    late_count: int
+    late_minutes: int
+    left_early_count: int
+    no_shows: int
+    open_entries: int
+    unapproved_entries: int
+    hourly_rate: Num | None = None
+    estimated_cost: Num | None = None
+
+
+class NoShowOut(BaseModel):
+    id: int
+    user_id: int
+    user_name: str
+    shift_date: date
+    start_at: datetime
+    end_at: datetime
+    position: str
+
+
+class TimesheetOut(BaseModel):
+    date_from: date
+    date_to: date
+    weekly_overtime_hours: Num
+    rows: list[TimesheetRow]
+    scheduled_hours: Num
+    worked_hours: Num
+    overtime_hours: Num
+    estimated_cost: Num | None = None
+    no_show_shifts: list[NoShowOut]
 
 
 Token.model_rebuild()

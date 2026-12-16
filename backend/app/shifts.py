@@ -155,8 +155,12 @@ def figures(db: Session, shift: CashShift) -> ShiftFigures:
 # --------------------------------------------------------------------------- open
 
 def open_shift(db: Session, user: User, opening_float: Decimal = ZERO, notes: str = "") -> CashShift:
+    from .timeclock import check_can_open_till  # with "require clock-in for till" on, clock in first
+    from .utils import get_app_settings
+
     if current_shift(db, user.id):
         raise HTTPException(status_code=400, detail="You already have an open shift. Close it before opening a new one.")
+    check_can_open_till(db, user, get_app_settings(db))
     shift = CashShift(
         shift_no="TMP",
         user_id=user.id,
