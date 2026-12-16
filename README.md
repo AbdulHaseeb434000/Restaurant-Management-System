@@ -34,6 +34,8 @@ A restaurant management app for dine-in, take-away and delivery. It covers a POS
 | **Stock overview & ledger** | Current stock and its value, a low-stock filter, and an immutable movement ledger with running balance. |
 | **Suppliers** | Supplier directory with total purchases and outstanding balance. |
 | **Expenses** | Operating expenses by category (rent, salaries, utilities, …). Used in the P&L. |
+| **Staff schedule** | Plan weekly shifts per person (time, break, position, note). New shifts are drafts until a manager publishes the week; staff only see published shifts. Copy last week as drafts, see planned hours per person and per day, and an estimated labour cost from each person's hourly rate (managers only). |
+| **Time clock** | Staff clock in and out, and start and end breaks, from the Time Clock page. Entries link to the rostered shift, flag late arrivals and early leaving (grace minutes in Settings) and list any cash shift opened while clocked in. Managers see who is on the clock, clock people in or out, correct or add entries with a reason (kept on the entry), approve hours, and get a timesheet with scheduled vs worked hours, weekly overtime and no-shows. Optional settings: only allow clock-in near a rostered shift, and only allow opening a till while clocked in. Work shifts are separate from cash shifts. |
 | **Users & roles** | admin, manager, cashier, waiter, kitchen, storekeeper. Every API endpoint and every screen is role-checked. |
 | **Settings** | Restaurant name, address and phone for receipts, currency, tax %, dine-in service charge %, default delivery fee and receipt footer. |
 
@@ -186,4 +188,4 @@ frontend/
 ```
 
 ## Not included yet (next phases)
-- Staff schedules and clock-in, multi-branch
+- Multi-branch; time-off requests, staff availability and kiosk (PIN) clocking

@@ -106,6 +106,7 @@ export const usersSheets = (rows: User[]): XSheet<User>[] => [
       { header: "Username", value: (u) => u.username },
       { header: "Full name", value: (u) => u.full_name },
       { header: "Role", value: (u) => titleCase(u.role) },
+      { header: "Hourly rate", value: (u) => u.hourly_rate, type: "money" },
       { header: "Active", value: (u) => yesNo(u.is_active) },
       { header: "Created", value: (u) => u.created_at, type: "date" },
     ],

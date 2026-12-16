@@ -29,6 +29,9 @@ export default function SettingsPage() {
         service_charge_rate: Number(form.service_charge_rate) || 0,
         default_delivery_fee: Number(form.default_delivery_fee) || 0,
         shift_variance_tolerance: Number(form.shift_variance_tolerance) || 0,
+        clock_in_early_minutes: Number(form.clock_in_early_minutes) || 0,
+        late_grace_minutes: Number(form.late_grace_minutes) || 0,
+        weekly_overtime_hours: Number(form.weekly_overtime_hours) || 0,
       });
       await refreshSettings();
       toast("Settings saved");
@@ -148,6 +151,36 @@ export default function SettingsPage() {
           <Field label="Allowed over / short before a note is required">
             <input className="input" type="number" min={0} step="0.01" value={form.shift_variance_tolerance} onChange={(e) => set("shift_variance_tolerance", e.target.value)} />
           </Field>
+        </div>
+      </div>
+      <div className="card mt-6 p-5">
+        <h3 className="font-semibold">Staff schedule & time clock</h3>
+        <p className="mb-4 text-sm text-slate-500">
+          Plan shifts on the <Link href="/staff/schedule" className="text-brand-700 underline">Staff Schedule</Link> and track hours on the{" "}
+          <Link href="/staff/time-clock" className="text-brand-700 underline">Time Clock</Link>. Save settings to apply.
+        </p>
+        <div className="grid gap-4 sm:grid-cols-3">
+          <Field label="Clock-in opens (minutes before a shift)">
+            <input className="input" type="number" min={0} max={240} value={form.clock_in_early_minutes} onChange={(e) => set("clock_in_early_minutes", e.target.value)} />
+          </Field>
+          <Field label="Late after (minutes past the start)">
+            <input className="input" type="number" min={0} max={120} value={form.late_grace_minutes} onChange={(e) => set("late_grace_minutes", e.target.value)} />
+          </Field>
+          <Field label="Overtime after (hours per week, 0 = off)">
+            <input className="input" type="number" min={0} max={168} step="0.5" value={form.weekly_overtime_hours} onChange={(e) => set("weekly_overtime_hours", e.target.value)} />
+          </Field>
+        </div>
+        <div className="mt-4 space-y-3">
+          <Toggle
+            checked={form.require_schedule_for_clock_in}
+            onChange={(v) => setForm({ ...form, require_schedule_for_clock_in: v })}
+            label="Staff can only clock in for a published shift"
+          />
+          <Toggle
+            checked={form.require_clock_in_for_till}
+            onChange={(v) => setForm({ ...form, require_clock_in_for_till: v })}
+            label="Cashiers must be clocked in to open a cash shift, and close it before clocking out"
+          />
         </div>
       </div>
       <div className="card mt-6 grid gap-4 p-5 sm:grid-cols-3">
