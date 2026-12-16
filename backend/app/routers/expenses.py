@@ -7,7 +7,7 @@ from sqlalchemy.orm import Session, joinedload
 from ..database import get_db
 from ..models import Expense, ExpenseCategory, User
 from ..schemas import ExpenseIn, ExpenseOut, NamedIn, NamedOut
-from ..security import MANAGERS, require_roles
+from ..security import CASHIERS, MANAGERS, require_roles
 from ..utils import commit_or_409, get_or_404
 
 router = APIRouter(prefix="/api/expenses", tags=["expenses"])
@@ -21,7 +21,8 @@ def _out(e: Expense) -> ExpenseOut:
 
 
 @router.get("/categories", response_model=list[NamedOut])
-def list_categories(db: Session = Depends(get_db), _: User = Depends(manager)):
+def list_categories(db: Session = Depends(get_db), _: User = Depends(require_roles(*CASHIERS))):
+    # cashiers read the list to file a till pay-out as an expense
     return db.scalars(select(ExpenseCategory).order_by(ExpenseCategory.name)).all()
 
 

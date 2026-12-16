@@ -20,6 +20,7 @@ from sqlalchemy.orm import Session
 
 from ..database import get_db
 from ..models import (
+    CashShift,
     DiningTable,
     Expense,
     ExpenseCategory,
@@ -937,6 +938,49 @@ def day_end(c: Ctx):
 
     columns = [col("line", "Line"), col("count", "Count", "number"), col("amount", "Amount", "money")]
     return {"columns": columns, "rows": rows, "totals": None, "chart": None}
+
+
+# =========================================================================== CASH SHIFTS
+
+@report("shift-closings", "Cash Shift Closings", "Sales",
+        "Every till session opened in the period: float, sales by method, cash in/out, expected vs counted cash and the over/short.")
+def shift_closings(c: Ctx):
+    from .. import shifts as shift_service
+
+    rows = []
+    stmt = (
+        select(CashShift).where(CashShift.opened_at >= c.start, CashShift.opened_at < c.end)
+        .order_by(CashShift.opened_at)
+    )
+    for s in c.db.scalars(stmt):
+        f = shift_service.figures(c.db, s)
+        rows.append({
+            "shift_no": s.shift_no,
+            "cashier": s.user.full_name if s.user else "",
+            "opened_at": s.opened_at.isoformat() if s.opened_at else None,
+            "closed_at": s.closed_at.isoformat() if s.closed_at else None,
+            "status": s.status.title(),
+            "opening_float": num(s.opening_float),
+            "cash_sales": num(f.cash_sales),
+            "card_sales": num(f.card_sales),
+            "online_sales": num(f.online_sales),
+            "cash_in_out": num(f.pay_ins - f.pay_outs - f.drops - f.cash_refunds),
+            "expected_cash": num(s.expected_cash if s.status != "open" else f.expected_cash),
+            "counted_cash": None if s.counted_cash is None else num(s.counted_cash),
+            "variance": None if s.variance is None else num(s.variance),
+            "flag": "Check" if s.over_tolerance else "",
+        })
+    columns = [
+        col("shift_no", "Shift"), col("cashier", "Cashier"), col("opened_at", "Opened", "datetime"),
+        col("closed_at", "Closed", "datetime"), col("status", "Status"),
+        col("opening_float", "Float", "money", True), col("cash_sales", "Cash sales", "money", True),
+        col("card_sales", "Card", "money", True), col("online_sales", "Online", "money", True),
+        col("cash_in_out", "Cash in/out", "money", True), col("expected_cash", "Expected cash", "money", True),
+        col("counted_cash", "Counted", "money", True), col("variance", "Over / short", "money", True),
+        col("flag", "Flag"),
+    ]
+    return {"columns": columns, "rows": rows, "totals": _with_totals(columns, rows),
+            "chart": {"type": "bar", "x": "shift_no", "y": ["variance"], "limit": 30}}
 
 
 # =========================================================================== endpoints

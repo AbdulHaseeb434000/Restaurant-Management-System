@@ -67,6 +67,9 @@ class SettingsBase(BaseModel):
     receipt_footer: str = ""
     inventory_mode: Literal["issue", "recipe"] = "issue"
     recipe_stock_location: Literal["kitchen", "store"] = "kitchen"
+    require_open_shift: bool = False
+    blind_close: bool = True
+    shift_variance_tolerance: NonNegNum = Decimal(0)
 
 
 class SettingsOut(SettingsBase, ORM):
@@ -293,6 +296,7 @@ class PaymentOut(ORM):
     amount: Num
     reference: str
     created_at: datetime
+    shift_id: int | None = None
 
 
 class OrderOut(ORM):
@@ -658,6 +662,86 @@ class ExpenseOut(ExpenseIn, ORM):
     id: int
     category_name: str = ""
     created_at: datetime
+
+
+# --------------------------------------------------------------------------- cash shifts
+
+class ShiftOpenIn(BaseModel):
+    opening_float: NonNegNum = Decimal(0)
+    notes: str = Field(default="", max_length=1000)
+
+
+class CashMovementIn(BaseModel):
+    movement_type: Literal["pay_in", "pay_out", "drop"]
+    amount: PosNum
+    reason: str = Field(min_length=1, max_length=255)
+    # pay-outs only: also record the money as an expense in this category
+    expense_category_id: int | None = None
+
+
+class Denomination(BaseModel):
+    value: PosNum
+    count: int = Field(ge=0)
+
+
+class ShiftCloseIn(BaseModel):
+    counted_cash: NonNegNum | None = None  # may be left out when denominations are given
+    denominations: list[Denomination] = []
+    notes: str = Field(default="", max_length=1000)
+
+
+class ShiftReviewIn(BaseModel):
+    notes: str = Field(default="", max_length=1000)
+
+
+class CashMovementOut(ORM):
+    id: int
+    movement_type: str
+    amount: Num
+    reason: str
+    order_id: int | None = None
+    ref_no: str
+    expense_id: int | None = None
+    created_by_name: str | None = None
+    created_at: datetime
+
+
+class ShiftOut(ORM):
+    id: int
+    shift_no: str
+    user_id: int
+    user_name: str = ""
+    status: str
+    opening_float: Num
+    opening_notes: str
+    opened_at: datetime
+    closed_at: datetime | None = None
+    closed_by_name: str | None = None
+    counted_cash: Num | None = None
+    denominations: list[Denomination] = []
+    closing_notes: str
+    # None while hidden (blind close: a cashier's own open shift)
+    expected_cash: Num | None = None
+    variance: Num | None = None
+    over_tolerance: bool = False
+    cash_sales: Num | None = None
+    card_sales: Num
+    online_sales: Num
+    pay_ins: Num
+    pay_outs: Num
+    drops: Num
+    cash_refunds: Num
+    payment_count: int
+    order_count: int
+    discount_total: Num
+    void_count: int
+    void_value: Num
+    total_sales: Num | None = None
+    reviewed_at: datetime | None = None
+    reviewed_by_name: str | None = None
+    review_notes: str
+    expected_hidden: bool = False
+    movements: list[CashMovementOut] = []
 
 
 Token.model_rebuild()
