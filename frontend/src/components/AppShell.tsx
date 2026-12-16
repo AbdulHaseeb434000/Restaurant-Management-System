@@ -22,6 +22,7 @@ import {
   Receipt,
   Settings,
   ShoppingCart,
+  Sparkles,
   SlidersHorizontal,
   Truck,
   UserCog,
@@ -80,6 +81,7 @@ const NAV: { section: string; items: NavItem[] }[] = [
       { href: "/reports/day-end", label: "Day End (Z Report)", icon: CalendarCheck, roles: ["manager", "cashier"] },
       { href: "/expenses", label: "Expenses", icon: Wallet, roles: ["manager"] },
       { href: "/reports", label: "Reports", icon: BarChart3, roles: ["manager"] },
+      { href: "/analyst", label: "Ask AI", icon: Sparkles, roles: ["manager"] },
     ],
   },
   {
