@@ -254,9 +254,85 @@ export interface Purchase {
   total: number;
   paid_amount: number;
   status: "received" | "cancelled";
+  purchase_order_id: number | null;
+  purchase_order_no: string | null;
   created_by_name: string | null;
   created_at: string;
-  items: Line[];
+  items: PurchaseLine[];
+}
+
+export type ReceiptFlag = "short" | "rejected" | "price_up" | "price_down";
+
+export interface PurchaseLine extends Line {
+  po_item_id: number | null;
+  expected_qty: number | null;
+  rejected_qty: number;
+  reject_reason: string;
+  flags: ReceiptFlag[];
+}
+
+export type POStatus = "draft" | "approved" | "sent" | "partially_received" | "received" | "closed" | "cancelled";
+
+export interface PurchaseOrderLine {
+  id: number;
+  item_id: number;
+  item_name: string;
+  unit_name: string;
+  quantity: number;
+  unit_cost: number;
+  line_total: number;
+  received_qty: number;
+  rejected_qty: number;
+  remaining_qty: number;
+}
+
+export interface POReceipt {
+  id: number;
+  purchase_no: string;
+  purchase_date: string;
+  invoice_no: string;
+  total: number;
+  status: "received" | "cancelled";
+  has_exceptions: boolean;
+}
+
+export interface PurchaseOrder {
+  id: number;
+  po_no: string;
+  supplier_id: number;
+  supplier_name: string;
+  supplier_phone: string;
+  supplier_address: string;
+  order_date: string;
+  expected_date: string | null;
+  status: POStatus;
+  source: "manual" | "reorder" | "agent";
+  notes: string;
+  total: number;
+  received_value: number;
+  created_by_name: string | null;
+  approved_by_name: string | null;
+  approved_at: string | null;
+  sent_at: string | null;
+  closed_at: string | null;
+  created_at: string;
+  items: PurchaseOrderLine[];
+  receipts: POReceipt[];
+}
+
+export interface ReorderSuggestion {
+  item_id: number;
+  item_name: string;
+  unit_name: string;
+  store_qty: number;
+  kitchen_qty: number;
+  reorder_level: number;
+  on_order: number;
+  suggested_qty: number;
+  last_purchase_price: number;
+  est_cost: number;
+  last_supplier_id: number | null;
+  last_supplier_name: string | null;
 }
 
 export interface StockIssue {

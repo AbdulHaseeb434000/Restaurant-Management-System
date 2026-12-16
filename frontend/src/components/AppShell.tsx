@@ -64,6 +64,7 @@ const NAV: { section: string; items: NavItem[] }[] = [
     items: [
       { href: "/inventory/stock", label: "Stock Overview", icon: Boxes, roles: ["manager", "storekeeper", "kitchen"] },
       { href: "/inventory/items", label: "Items / Ingredients", icon: Package, roles: ["manager", "storekeeper"] },
+      { href: "/inventory/purchase-orders", label: "Purchase Orders", icon: ClipboardList, roles: ["manager", "storekeeper"] },
       { href: "/inventory/purchases", label: "Purchases (GRN)", icon: PackagePlus, roles: ["manager", "storekeeper"] },
       { href: "/inventory/issues", label: "Store → Kitchen Issue", icon: PackageMinus, roles: ["manager", "storekeeper"] },
       { href: "/inventory/adjustments", label: "Adjustments / Wastage", icon: SlidersHorizontal, roles: ["manager", "storekeeper", "kitchen"] },

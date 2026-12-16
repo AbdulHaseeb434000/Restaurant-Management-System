@@ -23,7 +23,9 @@ A restaurant management app for dine-in, take-away and delivery. It covers a POS
 |---|---|
 | **Menu management** | Categories (sort order, active flag) and items with price, estimated cost, code, description and per-channel availability (dine-in / take-away / delivery). Toggle items out of stock ("86") instantly. |
 | **Inventory items** | Ingredients with SKU, category, unit of measure and reorder level. Stock is tracked separately for **store** and **kitchen**, at weighted-average cost. |
-| **Purchases (GRN)** | Receive goods from a supplier with multiple lines. This adds to store stock and updates the average cost. Tracks paid / balance due per supplier. A purchase can be cancelled (stock reversed) if its stock has not been issued yet. |
+| **Purchase Orders** | Raise a PO by hand or from the reorder list (suggested quantities already net of what is on order). Flow: Draft → Approved (manager) → Sent (after you print / save as PDF; the app never contacts the supplier) → Partly received → Received. Receive goods against the PO line by line: only accepted quantity enters stock, rejected (damaged) quantity and reason are recorded, and short deliveries, rejections and price changes are flagged on the GRN. A manager can close a partly received PO short or cancel one with nothing received. |
+| **Purchases (GRN)** | Receive goods against a PO, or directly from a supplier without one. This adds to store stock and updates the average cost. Tracks paid / balance due per supplier. A purchase can be cancelled (stock reversed) if its stock has not been issued yet. |
+
 | **Inventory method (Settings)** | A manager/admin chooses how ingredient usage is recorded and can switch any time: **Store → Kitchen issue** (food cost = value issued to the kitchen; sales don't touch stock) or **Recipe mapping** (completing an order deducts each dish's recipe automatically, from **kitchen** or **store** stock). Voided items are not deducted; reopening an order puts its stock back. Sales are never blocked by low stock (it can go negative, flagging missing purchases/issues). |
 | **Recipes** | Menu Management → *Recipe* on any dish: ingredients and quantity per portion, with live recipe cost, margin and food cost %. Saving updates the dish's estimated cost. Recipes can be prepared before recipe mode is switched on. |
 | **Store → Kitchen issue** | Move stock from store to kitchen at average cost. Issuing more than is in store is blocked. |
@@ -39,7 +41,7 @@ Each report runs for any date range and has a chart, totals, CSV export and prin
 
 **Sales:** Day-End (Z) Summary (cashiers can run it too; it shows collections by method and expected cash in the drawer) · Daily Sales Summary · Sales by Order Type · Item-wise Sales · Category-wise Sales · Hourly Sales (peak hours) · Day-of-Week Sales · Payment Method Summary · Discount Report · Cancelled Orders & Voided Items · Table Performance (covers, avg/cover, seating time) · Staff Sales Performance · Top Customers · Delivery Report (per rider) · Non-Selling Menu Items
 
-**Inventory:** Menu Costing & Profitability (recipe cost, margin, food cost % per dish) · Ingredient Usage Variance (expected use from recipes vs issued/deducted) · Purchases by Supplier · Item-wise Purchases (min/max/avg price) · Store-to-Kitchen Issues · Current Stock & Valuation · Low Stock / Reorder List (suggested qty & cost) · Wastage & Adjustments
+**Inventory:** Menu Costing & Profitability (recipe cost, margin, food cost % per dish) · Ingredient Usage Variance (expected use from recipes vs issued/deducted) · Purchases by Supplier · Item-wise Purchases (min/max/avg price) · Store-to-Kitchen Issues · Current Stock & Valuation · Low Stock / Reorder List (on order, suggested qty & cost) · Wastage & Adjustments
 
 **Finance:** Expenses by Category · Profit & Loss Summary
 
@@ -143,7 +145,7 @@ alembic upgrade head        # or just restart the backend
 createdb restaurant_test
 cd backend && pytest -q
 ```
-The tests cover the full dine-in flow (KOTs, partial and full voids, discounts, table transfer, split payment, reopen), delivery, cancellation, role permissions, purchase → issue → adjustment with weighted-average costing, and a run of every report.
+The tests cover the full dine-in flow (KOTs, partial and full voids, discounts, table transfer, split payment, reopen), delivery, cancellation, role permissions, purchase → issue → adjustment with weighted-average costing, purchase orders (approve, receive partly / fully, rejected and short lines, GRN cancel rollback, close, reorder suggestions), and a run of every report.
 
 ---
 
@@ -169,16 +171,17 @@ backend/
     models.py        SQLAlchemy models
     schemas.py       Pydantic request/response models
     services.py      order totals, stock movements, weighted-average costing
+    purchasing.py    purchase orders, goods received (GRN) and reorder suggestions
     routers/         auth, settings, menu, tables, customers, orders (+KDS),
-                     inventory, expenses, reports (+dashboard)
+                     inventory, purchase_orders, expenses, reports (+dashboard)
     seed.py          admin/settings + demo data
   tests/             pytest API tests
 frontend/
   src/app/(app)/     authenticated screens (POS, tables, kitchen, inventory, reports, …)
-  src/app/print/     printable receipt and KOT (80 mm thermal layout)
+  src/app/print/     printable receipt and KOT (80 mm thermal layout), A4 purchase order
   src/components/    app shell, modals, payment dialog, line editor
   src/lib/           API client, auth context, types, formatting
 ```
 
 ## Not included yet (next phases)
-- Shift / cash-drawer closing, purchase orders before GRN, multi-branch
+- Shift / cash-drawer closing, multi-branch

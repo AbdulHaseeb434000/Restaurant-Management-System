@@ -336,6 +336,10 @@ const STATUS_COLOR: Record<string, keyof typeof BADGE_COLORS> = {
   dispatched: "blue",
   delivered: "green",
   received: "green",
+  draft: "gray",
+  approved: "purple",
+  partially_received: "yellow",
+  closed: "orange",
   LOW: "red",
   OK: "green",
 };

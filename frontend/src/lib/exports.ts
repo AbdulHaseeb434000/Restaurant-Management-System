@@ -11,6 +11,7 @@ import type {
   Movement,
   OrderListItem,
   Purchase,
+  PurchaseOrder,
   ReportResult,
   StockIssue,
   Supplier,
@@ -164,6 +165,14 @@ export const suppliersSheets = (rows: Supplier[]): XSheet<Supplier>[] => [
   },
 ];
 
+export const FLAG_LABEL: Record<string, string> = {
+  short: "Short delivered",
+  rejected: "Rejected / damaged",
+  price_up: "Price higher than PO",
+  price_down: "Price lower than PO",
+};
+const flagLabel = (f: string) => FLAG_LABEL[f] ?? f;
+
 type PurchaseLine = Purchase["items"][number] & { doc: Purchase };
 
 export const purchasesSheets = (rows: Purchase[]): XSheet<Purchase | PurchaseLine>[] => [
@@ -175,6 +184,7 @@ export const purchasesSheets = (rows: Purchase[]): XSheet<Purchase | PurchaseLin
       { header: "Date", value: (p) => (p as Purchase).purchase_date, type: "date" },
       { header: "Supplier", value: (p) => (p as Purchase).supplier_name },
       { header: "Invoice #", value: (p) => (p as Purchase).invoice_no },
+      { header: "PO #", value: (p) => (p as Purchase).purchase_order_no ?? "" },
       { header: "Lines", value: (p) => (p as Purchase).items.length, type: "number" },
       { header: "Total", value: (p) => (p as Purchase).total, type: "money" },
       { header: "Paid", value: (p) => (p as Purchase).paid_amount, type: "money" },
@@ -196,7 +206,50 @@ export const purchasesSheets = (rows: Purchase[]): XSheet<Purchase | PurchaseLin
       { header: "Qty", value: (l) => (l as PurchaseLine).quantity, type: "qty" },
       { header: "Unit cost", value: (l) => (l as PurchaseLine).unit_cost, type: "money" },
       { header: "Amount", value: (l) => (l as PurchaseLine).line_total, type: "money" },
+      { header: "Rejected", value: (l) => (l as PurchaseLine).rejected_qty, type: "qty" },
+      { header: "Reject reason", value: (l) => (l as PurchaseLine).reject_reason },
+      { header: "Exceptions", value: (l) => (l as PurchaseLine).flags.map(flagLabel).join(", ") },
       { header: "Status", value: (l) => titleCase((l as PurchaseLine).doc.status) },
+    ],
+  },
+];
+
+type POLine = PurchaseOrder["items"][number] & { doc: PurchaseOrder };
+
+export const purchaseOrdersSheets = (rows: PurchaseOrder[]): XSheet<PurchaseOrder | POLine>[] => [
+  {
+    name: "Purchase orders",
+    rows,
+    columns: [
+      { header: "PO #", value: (p) => (p as PurchaseOrder).po_no },
+      { header: "Order date", value: (p) => (p as PurchaseOrder).order_date, type: "date" },
+      { header: "Expected", value: (p) => (p as PurchaseOrder).expected_date ?? "", type: "date" },
+      { header: "Supplier", value: (p) => (p as PurchaseOrder).supplier_name },
+      { header: "Status", value: (p) => titleCase((p as PurchaseOrder).status.replace(/_/g, " ")) },
+      { header: "Source", value: (p) => titleCase((p as PurchaseOrder).source) },
+      { header: "Lines", value: (p) => (p as PurchaseOrder).items.length, type: "number" },
+      { header: "Ordered value", value: (p) => (p as PurchaseOrder).total, type: "money" },
+      { header: "Received value", value: (p) => (p as PurchaseOrder).received_value, type: "money" },
+      { header: "Raised by", value: (p) => (p as PurchaseOrder).created_by_name },
+      { header: "Approved by", value: (p) => (p as PurchaseOrder).approved_by_name },
+      { header: "Notes", value: (p) => (p as PurchaseOrder).notes },
+    ],
+  },
+  {
+    name: "PO lines",
+    rows: rows.flatMap((p) => p.items.map((l) => ({ ...l, doc: p }))),
+    columns: [
+      { header: "PO #", value: (l) => (l as POLine).doc.po_no },
+      { header: "Supplier", value: (l) => (l as POLine).doc.supplier_name },
+      { header: "Item", value: (l) => (l as POLine).item_name },
+      { header: "Unit", value: (l) => (l as POLine).unit_name },
+      { header: "Ordered", value: (l) => (l as POLine).quantity, type: "qty" },
+      { header: "Received", value: (l) => (l as POLine).received_qty, type: "qty" },
+      { header: "Rejected", value: (l) => (l as POLine).rejected_qty, type: "qty" },
+      { header: "Remaining", value: (l) => (l as POLine).remaining_qty, type: "qty" },
+      { header: "Unit cost", value: (l) => (l as POLine).unit_cost, type: "money" },
+      { header: "Amount", value: (l) => (l as POLine).line_total, type: "money" },
+      { header: "PO status", value: (l) => titleCase((l as POLine).doc.status.replace(/_/g, " ")) },
     ],
   },
 ];
