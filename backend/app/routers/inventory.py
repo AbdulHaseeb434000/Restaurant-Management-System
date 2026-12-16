@@ -11,6 +11,8 @@ from ..models import (
     ItemCategory,
     Purchase,
     PurchaseItem,
+    PurchaseOrder,
+    PurchaseOrderItem,
     StockAdjustment,
     StockIssue,
     StockIssueItem,
@@ -32,6 +34,7 @@ from ..schemas import (
     NamedIn,
     NamedOut,
     PurchaseIn,
+    PurchaseLineOut,
     PurchaseOut,
     PurchasePaymentIn,
     SupplierIn,
@@ -40,6 +43,7 @@ from ..schemas import (
     UnitOut,
 )
 from ..security import STORE, get_current_user, require_roles
+from ..purchasing import ReceiptLine, cancel_purchase as cancel_purchase_service, line_flags, lock_item, record_purchase
 from ..services import apply_purchase_cost, move_stock
 from ..utils import commit_or_409, get_or_404, q2
 
@@ -179,7 +183,10 @@ def update_item(item_id: int, data: InventoryItemIn, db: Session = Depends(get_d
 @router.delete("/items/{item_id}", status_code=204)
 def delete_item(item_id: int, db: Session = Depends(get_db), _: User = Depends(store_user)):
     item = get_or_404(db, InventoryItem, item_id, "Item")
-    if db.scalar(select(func.count(StockMovement.id)).where(StockMovement.item_id == item_id)):
+    has_history = db.scalar(select(func.count(StockMovement.id)).where(StockMovement.item_id == item_id)) or db.scalar(
+        select(func.count(PurchaseOrderItem.id)).where(PurchaseOrderItem.item_id == item_id)
+    )
+    if has_history:
         item.is_active = False  # has history, soft delete
     else:
         db.delete(item)
@@ -187,12 +194,7 @@ def delete_item(item_id: int, db: Session = Depends(get_db), _: User = Depends(s
 
 
 def _lock_item(db: Session, item_id: int) -> InventoryItem:
-    item = db.scalars(select(InventoryItem).where(InventoryItem.id == item_id).with_for_update()).first()
-    if not item:
-        raise HTTPException(status_code=400, detail=f"Inventory item #{item_id} not found")
-    if not item.is_active:
-        raise HTTPException(status_code=400, detail=f"Inventory item '{item.name}' is inactive")
-    return item
+    return lock_item(db, item_id)
 
 
 # --------------------------------------------------------------------------- suppliers
@@ -239,7 +241,10 @@ def update_supplier(supplier_id: int, data: SupplierIn, db: Session = Depends(ge
 @router.delete("/suppliers/{supplier_id}", status_code=204)
 def delete_supplier(supplier_id: int, db: Session = Depends(get_db), _: User = Depends(store_user)):
     s = get_or_404(db, Supplier, supplier_id, "Supplier")
-    if db.scalar(select(func.count(Purchase.id)).where(Purchase.supplier_id == supplier_id)):
+    has_history = db.scalar(select(func.count(Purchase.id)).where(Purchase.supplier_id == supplier_id)) or db.scalar(
+        select(func.count(PurchaseOrder.id)).where(PurchaseOrder.supplier_id == supplier_id)
+    )
+    if has_history:
         s.is_active = False
     else:
         db.delete(s)
@@ -255,11 +260,20 @@ def _line_out(line) -> LineOut:
     return out
 
 
+def _purchase_line_out(line: PurchaseItem) -> PurchaseLineOut:
+    out = PurchaseLineOut.model_validate(line)
+    out.item_name = line.item.name
+    out.unit_name = line.item.unit.abbreviation if line.item.unit else ""
+    out.flags = line_flags(line)
+    return out
+
+
 def purchase_out(p: Purchase) -> PurchaseOut:
     out = PurchaseOut.model_validate(p)
     out.supplier_name = p.supplier.name
     out.created_by_name = p.created_by.full_name if p.created_by else None
-    out.items = [_line_out(i) for i in p.items]
+    out.purchase_order_no = p.purchase_order.po_no if p.purchase_order else None
+    out.items = [_purchase_line_out(i) for i in p.items]
     return out
 
 
@@ -267,7 +281,9 @@ def _purchase_query():
     return select(Purchase).options(
         joinedload(Purchase.supplier),
         joinedload(Purchase.created_by),
+        joinedload(Purchase.purchase_order),
         selectinload(Purchase.items).joinedload(PurchaseItem.item).joinedload(InventoryItem.unit),
+        selectinload(Purchase.items).joinedload(PurchaseItem.po_item),
     )
 
 
@@ -302,37 +318,15 @@ def get_purchase(purchase_id: int, db: Session = Depends(get_db), _: User = Depe
 
 @router.post("/purchases", response_model=PurchaseOut, status_code=201)
 def create_purchase(data: PurchaseIn, db: Session = Depends(get_db), user: User = Depends(store_user)):
+    """Direct purchase: goods received without a purchase order."""
     supplier = get_or_404(db, Supplier, data.supplier_id, "Supplier")
     if not supplier.is_active:
         raise HTTPException(status_code=400, detail="Supplier is inactive")
-    p = Purchase(
-        purchase_no="TMP",
-        supplier_id=supplier.id,
-        purchase_date=data.purchase_date,
-        invoice_no=data.invoice_no.strip(),
-        notes=data.notes,
-        status="received",
-        created_by_id=user.id,
+    p = record_purchase(
+        db, supplier=supplier, purchase_date=data.purchase_date, user_id=user.id,
+        invoice_no=data.invoice_no, notes=data.notes, paid_amount=data.paid_amount,
+        lines=[ReceiptLine(item_id=line.item_id, quantity=line.quantity, unit_cost=line.unit_cost) for line in data.items],
     )
-    db.add(p)
-    db.flush()
-    p.purchase_no = f"PUR-{p.id:06d}"
-    total = Decimal(0)
-    for line in data.items:
-        item = _lock_item(db, line.item_id)
-        line_total = q2(line.quantity * line.unit_cost)
-        total += line_total
-        p.items.append(PurchaseItem(item_id=item.id, quantity=line.quantity, unit_cost=line.unit_cost, line_total=line_total))
-        apply_purchase_cost(item, line.quantity, line.unit_cost)
-        move_stock(
-            db, item, "store", line.quantity, "purchase", data.purchase_date,
-            unit_cost=line.unit_cost, ref_type="purchase", ref_id=p.id, ref_no=p.purchase_no,
-            notes=f"From {supplier.name}", user_id=user.id,
-        )
-    p.total = q2(total)
-    if data.paid_amount > p.total:
-        raise HTTPException(status_code=400, detail="Paid amount cannot exceed purchase total")
-    p.paid_amount = q2(data.paid_amount)
     db.commit()
     return get_purchase(p.id, db, user)
 
@@ -356,22 +350,7 @@ def cancel_purchase(purchase_id: int, data: CancelIn, db: Session = Depends(get_
     p = db.scalars(_purchase_query().where(Purchase.id == purchase_id)).unique().first()
     if not p:
         raise HTTPException(status_code=404, detail="Purchase not found")
-    if p.status != "received":
-        raise HTTPException(status_code=400, detail="Purchase is already cancelled")
-    for line in p.items:
-        item = _lock_item(db, line.item_id)
-        # reverse cost contribution
-        on_hand = Decimal(item.store_qty) + Decimal(item.kitchen_qty)
-        remaining = on_hand - line.quantity
-        if remaining > 0:
-            item.avg_cost = max((on_hand * item.avg_cost - line.quantity * line.unit_cost) / remaining, Decimal(0))
-        move_stock(
-            db, item, "store", -line.quantity, "purchase_cancel", p.purchase_date,
-            unit_cost=line.unit_cost, ref_type="purchase", ref_id=p.id, ref_no=p.purchase_no,
-            notes=f"Cancelled: {data.reason}", user_id=user.id,
-        )
-    p.status = "cancelled"
-    p.notes = (p.notes + f"\nCancelled: {data.reason}").strip()
+    cancel_purchase_service(db, p, data.reason, user.id)
     db.commit()
     return get_purchase(p.id, db, user)
 

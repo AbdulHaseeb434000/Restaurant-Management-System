@@ -41,6 +41,7 @@ from ..models import (
     Unit,
     User,
 )
+from ..purchasing import on_order_quantities, suggested_order_qty
 from ..security import get_current_user, require_roles
 from ..utils import day_range, get_app_settings, today
 
@@ -617,21 +618,23 @@ def stock_valuation(c: Ctx):
             "chart": {"type": "pie", "x": "category", "y": ["value"], "aggregate": True}}
 
 
-@report("reorder", "Low Stock / Reorder List", "Inventory", "Items at or below reorder level with suggested order quantity.", uses_dates=False)
+@report("reorder", "Low Stock / Reorder List", "Inventory", "Items at or below reorder level with suggested order quantity, net of open purchase orders.", uses_dates=False)
 def reorder(c: Ctx):
     rows = c.db.execute(
         select(InventoryItem.name, Unit.abbreviation, InventoryItem.store_qty, InventoryItem.kitchen_qty,
-               InventoryItem.reorder_level, InventoryItem.last_purchase_price)
+               InventoryItem.reorder_level, InventoryItem.last_purchase_price, InventoryItem.id)
         .join(Unit, Unit.id == InventoryItem.unit_id)
         .where(InventoryItem.is_active.is_(True), InventoryItem.reorder_level > 0,
                InventoryItem.store_qty <= InventoryItem.reorder_level)
         .order_by(InventoryItem.name)
     ).all()
+    on_order = on_order_quantities(c.db, [r[6] for r in rows])
     data = []
     for r in rows:
-        suggested = max(num(r[4]) * 2 - num(r[2]), 0)
+        ordered = on_order.get(r[6], 0)
+        suggested = num(suggested_order_qty(r[2], r[4], ordered))
         data.append({"item": r[0], "unit": r[1], "store_qty": num(r[2]), "kitchen_qty": num(r[3]),
-                     "reorder_level": num(r[4]), "suggested": round(suggested, 3),
+                     "reorder_level": num(r[4]), "on_order": num(ordered), "suggested": round(suggested, 3),
                      "est_cost": round(suggested * num(r[5]), 2)})
     columns = [
         col("item", "Item"),
@@ -639,6 +642,7 @@ def reorder(c: Ctx):
         col("store_qty", "Store Qty", "qty"),
         col("kitchen_qty", "Kitchen Qty", "qty"),
         col("reorder_level", "Reorder Level", "qty"),
+        col("on_order", "On Order (open POs)", "qty"),
         col("suggested", "Suggested Order", "qty"),
         col("est_cost", "Est. Cost (last price)", "money", True),
     ]

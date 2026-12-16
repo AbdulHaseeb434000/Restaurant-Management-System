@@ -449,6 +449,15 @@ class LineOut(ORM):
     line_total: Num
 
 
+class PurchaseLineOut(LineOut):
+    po_item_id: int | None = None
+    expected_qty: Num | None = None  # quantity still open on the PO when this delivery arrived
+    rejected_qty: Num = Decimal(0)
+    reject_reason: str = ""
+    # receiving exceptions against the PO: short | rejected | price_up | price_down
+    flags: list[str] = []
+
+
 class PurchaseOut(ORM):
     id: int
     purchase_no: str
@@ -460,9 +469,110 @@ class PurchaseOut(ORM):
     total: Num
     paid_amount: Num
     status: str
+    purchase_order_id: int | None = None
+    purchase_order_no: str | None = None
     created_by_name: str | None = None
     created_at: datetime
-    items: list[LineOut] = []
+    items: list[PurchaseLineOut] = []
+
+
+# --------------------------------------------------------------------------- purchase orders
+
+POStatus = Literal["draft", "approved", "sent", "partially_received", "received", "closed", "cancelled"]
+POSource = Literal["manual", "reorder", "agent"]
+
+
+class PurchaseOrderLineIn(BaseModel):
+    item_id: int
+    quantity: PosNum
+    unit_cost: NonNegNum
+
+
+class PurchaseOrderIn(BaseModel):
+    supplier_id: int
+    order_date: date
+    expected_date: date | None = None
+    notes: str = ""
+    source: POSource = "manual"
+    items: list[PurchaseOrderLineIn] = Field(min_length=1)
+
+
+class POReceiveLineIn(BaseModel):
+    po_item_id: int
+    accepted_qty: NonNegNum  # goes into store stock
+    rejected_qty: NonNegNum = Decimal(0)  # delivered but refused (damaged, expired, wrong item)
+    reject_reason: str = Field(default="", max_length=255)
+    unit_cost: NonNegNum | None = None  # invoice price; defaults to the PO price
+
+
+class POReceiveIn(BaseModel):
+    received_date: date
+    invoice_no: str = ""
+    notes: str = ""
+    paid_amount: NonNegNum = Decimal(0)
+    items: list[POReceiveLineIn] = Field(min_length=1)
+
+
+class PurchaseOrderLineOut(ORM):
+    id: int
+    item_id: int
+    item_name: str = ""
+    unit_name: str = ""
+    quantity: Num
+    unit_cost: Num
+    line_total: Num
+    received_qty: Num
+    rejected_qty: Num
+    remaining_qty: Num = Decimal(0)
+
+
+class POReceiptOut(ORM):
+    id: int
+    purchase_no: str
+    purchase_date: date
+    invoice_no: str
+    total: Num
+    status: str
+    has_exceptions: bool = False
+
+
+class PurchaseOrderOut(ORM):
+    id: int
+    po_no: str
+    supplier_id: int
+    supplier_name: str = ""
+    supplier_phone: str = ""
+    supplier_address: str = ""
+    order_date: date
+    expected_date: date | None
+    status: str
+    source: str
+    notes: str
+    total: Num
+    received_value: Num = Decimal(0)
+    created_by_name: str | None = None
+    approved_by_name: str | None = None
+    approved_at: datetime | None
+    sent_at: datetime | None
+    closed_at: datetime | None
+    created_at: datetime
+    items: list[PurchaseOrderLineOut] = []
+    receipts: list[POReceiptOut] = []
+
+
+class ReorderSuggestionOut(BaseModel):
+    item_id: int
+    item_name: str
+    unit_name: str
+    store_qty: Num
+    kitchen_qty: Num
+    reorder_level: Num
+    on_order: Num  # still to arrive on approved / sent / partly received POs
+    suggested_qty: Num
+    last_purchase_price: Num
+    est_cost: Num
+    last_supplier_id: int | None = None
+    last_supplier_name: str | None = None
 
 
 class IssueLineIn(BaseModel):

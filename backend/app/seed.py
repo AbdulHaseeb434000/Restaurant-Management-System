@@ -402,4 +402,28 @@ def seed_demo(db: Session) -> None:
                 order.paid_amount = order.total
             db.add(order)
         db.flush()
+    _seed_demo_purchase_orders(db, users, t0)
     db.commit()
+
+
+def _seed_demo_purchase_orders(db: Session, users: dict, t0) -> None:
+    """One PO already sent to the supplier (ready to receive) and one draft raised from the reorder list."""
+    from .purchasing import approve_purchase_order, create_purchase_order, mark_sent, reorder_suggestions
+    from .schemas import PurchaseOrderIn, PurchaseOrderLineIn
+
+    suggestions = [s for s in reorder_suggestions(db) if s["last_supplier_id"] and s["suggested_qty"] > 0]
+    if suggestions:
+        sup_id = suggestions[0]["last_supplier_id"]
+        lines = [PurchaseOrderLineIn(item_id=s["item_id"], quantity=s["suggested_qty"], unit_cost=s["last_purchase_price"])
+                 for s in suggestions if s["last_supplier_id"] == sup_id]
+        create_purchase_order(db, PurchaseOrderIn(supplier_id=sup_id, order_date=t0, source="reorder",
+                                                  notes="Raised from the reorder list", items=lines),
+                              users["storekeeper"].id)
+    recent = db.scalars(select(Purchase).where(Purchase.status == "received").order_by(Purchase.id.desc())).first()
+    if recent and recent.items:
+        lines = [PurchaseOrderLineIn(item_id=i.item_id, quantity=i.quantity, unit_cost=i.unit_cost) for i in recent.items[:4]]
+        po = create_purchase_order(db, PurchaseOrderIn(supplier_id=recent.supplier_id, order_date=t0,
+                                                       expected_date=t0 + timedelta(days=2), notes="Weekly order",
+                                                       items=lines), users["storekeeper"].id)
+        approve_purchase_order(db, po, users["manager"].id)
+        mark_sent(db, po)
