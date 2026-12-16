@@ -2,6 +2,7 @@
 
 import clsx from "clsx";
 import {
+  Banknote,
   BarChart3,
   Bike,
   BookOpen,
@@ -52,6 +53,7 @@ const NAV: { section: string; items: NavItem[] }[] = [
       { href: "/orders", label: "Orders", icon: Receipt, roles: ["manager", "cashier", "waiter"] },
       { href: "/kitchen", label: "Kitchen Display", icon: ChefHat, roles: ["manager", "kitchen", "cashier", "waiter"] },
       { href: "/deliveries", label: "Deliveries", icon: Bike, roles: ["manager", "cashier"] },
+      { href: "/shifts", label: "Cash Shifts", icon: Banknote, roles: ["manager", "cashier"] },
       { href: "/customers", label: "Customers", icon: Users, roles: ["manager", "cashier", "waiter"] },
     ],
   },

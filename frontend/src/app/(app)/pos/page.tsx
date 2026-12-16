@@ -29,7 +29,7 @@ import { api } from "@/lib/api";
 import { useAuth } from "@/lib/auth";
 import { minutesSince, money, ORDER_TYPE_LABEL } from "@/lib/format";
 import { useApi } from "@/lib/hooks";
-import type { Customer, DiningTable, MenuCategory, MenuItem, Order, OrderItem, OrderListItem, OrderType } from "@/lib/types";
+import type { CashShift, Customer, DiningTable, MenuCategory, MenuItem, Order, OrderItem, OrderListItem, OrderType } from "@/lib/types";
 
 interface DraftLine {
   key: string;
@@ -89,6 +89,7 @@ function POS() {
   const { data: menu } = useApi<MenuItem[]>("/menu/items");
   const { data: tables, reload: reloadTables } = useApi<DiningTable[]>("/tables");
   const { data: openOrders, reload: reloadOpen } = useApi<OrderListItem[]>("/orders", { status: "open", limit: 200 }, { refreshMs: 20000 });
+  const { data: myShift } = useApi<CashShift | null>(canCash ? "/shifts/current" : null, undefined, { refreshMs: 60000 });
   const [openListOpen, setOpenListOpen] = useState(false);
   const [tablePickerOpen, setTablePickerOpen] = useState(false);
   const searchRef = useRef<HTMLInputElement>(null);
@@ -334,6 +335,15 @@ function POS() {
                 }}
               />
             </div>
+            {canCash && (
+              <Link
+                href="/shifts"
+                className={clsx("btn-secondary whitespace-nowrap", !myShift && "border-amber-300 bg-amber-50 text-amber-800")}
+                title={myShift ? "Your open cash shift" : "You have no open cash shift"}
+              >
+                {myShift ? myShift.shift_no : settings?.require_open_shift ? "Open a shift" : "No shift"}
+              </Link>
+            )}
             <button className="btn-secondary whitespace-nowrap" onClick={() => setOpenListOpen(true)} title="Open / held orders">
               <ListOrdered size={16} /> Open
               <span className="rounded-full bg-brand-100 px-1.5 text-xs font-bold text-brand-700">{openOrders?.length ?? 0}</span>

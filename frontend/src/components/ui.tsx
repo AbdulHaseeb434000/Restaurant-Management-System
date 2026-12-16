@@ -340,6 +340,7 @@ const STATUS_COLOR: Record<string, keyof typeof BADGE_COLORS> = {
   approved: "purple",
   partially_received: "yellow",
   closed: "orange",
+  reviewed: "green",
   LOW: "red",
   OK: "green",
 };

@@ -21,6 +21,9 @@ export interface AppSettings {
   receipt_footer: string;
   inventory_mode: "issue" | "recipe";
   recipe_stock_location: "kitchen" | "store";
+  require_open_shift: boolean;
+  blind_close: boolean;
+  shift_variance_tolerance: number;
 }
 
 export interface RecipeLine {
@@ -126,6 +129,7 @@ export interface Payment {
   amount: number;
   reference: string;
   created_at: string;
+  shift_id: number | null;
 }
 
 export interface Order {
@@ -415,4 +419,63 @@ export interface ReportResult extends ReportMeta {
   rows: Record<string, string | number | null>[];
   totals: Record<string, number> | null;
   chart: { type: "bar" | "line" | "pie"; x: string; y: string[]; limit?: number; aggregate?: boolean } | null;
+}
+
+// --------------------------------------------------------------------------- cash shifts
+
+export type ShiftStatus = "open" | "closed" | "reviewed";
+export type CashMovementType = "pay_in" | "pay_out" | "drop" | "refund";
+
+export interface CashMovement {
+  id: number;
+  movement_type: CashMovementType;
+  amount: number;
+  reason: string;
+  order_id: number | null;
+  ref_no: string;
+  expense_id: number | null;
+  created_by_name: string | null;
+  created_at: string;
+}
+
+export interface Denomination {
+  value: number;
+  count: number;
+}
+
+export interface CashShift {
+  id: number;
+  shift_no: string;
+  user_id: number;
+  user_name: string;
+  status: ShiftStatus;
+  opening_float: number;
+  opening_notes: string;
+  opened_at: string;
+  closed_at: string | null;
+  closed_by_name: string | null;
+  counted_cash: number | null;
+  denominations: Denomination[];
+  closing_notes: string;
+  expected_cash: number | null;
+  variance: number | null;
+  over_tolerance: boolean;
+  cash_sales: number | null;
+  card_sales: number;
+  online_sales: number;
+  pay_ins: number;
+  pay_outs: number;
+  drops: number;
+  cash_refunds: number;
+  payment_count: number;
+  order_count: number;
+  discount_total: number;
+  void_count: number;
+  void_value: number;
+  total_sales: number | null;
+  reviewed_at: string | null;
+  reviewed_by_name: string | null;
+  review_notes: string;
+  expected_hidden: boolean;
+  movements: CashMovement[];
 }
