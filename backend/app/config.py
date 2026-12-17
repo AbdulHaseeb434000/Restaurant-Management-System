@@ -17,6 +17,9 @@ class Settings(BaseSettings):
     backup_dir: str = "backups"
     backup_interval_hours: float = 24
     backup_keep: int = 14
+    # AI Business Analyst (read-only agent). Leave OPENAI_API_KEY empty to switch it off.
+    openai_api_key: str = ""
+    analyst_model: str = "gpt-5-mini"
 
 
 settings = Settings()

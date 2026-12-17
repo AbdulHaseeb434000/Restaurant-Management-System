@@ -20,6 +20,8 @@ services:
       TIMEZONE: ${TIMEZONE:-Asia/Karachi}
       SEED_DEMO_DATA: ${SEED_DEMO_DATA:-true}
       ADMIN_PASSWORD: ${ADMIN_PASSWORD:-admin123}
+      OPENAI_API_KEY: ${OPENAI_API_KEY:-}
+      ANALYST_MODEL: ${ANALYST_MODEL:-gpt-5-mini}
     depends_on:
       db:
         condition: service_healthy

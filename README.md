@@ -52,6 +52,14 @@ Each report runs for any date range and has a chart, totals, CSV export and prin
 
 The **dashboard** shows today's sales, average order value, open orders, table occupancy, kitchen queue, active deliveries, low-stock count, a 7-day sales chart, the order-type split, collections and top items.
 
+### AI Business Analyst ("Ask AI", admin and manager)
+Ask questions about the business in plain language, e.g. *"Was I profitable last month?"* or *"Which items sold best this week and which didn't sell?"*. The analyst is an agent built with the OpenAI Agents SDK. It picks the right reports, runs them for the period you mean and answers with the figures, listing the reports it read (each one opens the full report for that period).
+
+- **Read-only by design.** The model never sees the database. It can only call three tools: *list reports*, *run a report* and *today's dashboard*. Each runs the same report code as the Reports screen inside a `READ ONLY` PostgreSQL transaction that is always rolled back, so nothing can be changed even by mistake.
+- **Same permissions as the Reports screen.** Only admins and managers see *Ask AI*; the analyst can only run reports the user may run.
+- **Setup:** add `OPENAI_API_KEY=sk-...` to `backend/.env` (optionally `ANALYST_MODEL`, default `gpt-5-mini`) and restart the backend. Without a key the screen says how to switch it on. With Docker, set `OPENAI_API_KEY` in your shell or a `.env` file next to `docker-compose.yml`.
+- **Privacy:** questions and the report figures needed to answer them are sent to OpenAI. SDK tracing to the OpenAI dashboard is turned off. Chats are not stored by the app; a conversation lasts until the browser tab is closed or *New chat* is pressed.
+
 ### Billing rules
 ```
 subtotal        = sum of non-cancelled lines
@@ -148,7 +156,7 @@ alembic upgrade head        # or just restart the backend
 createdb restaurant_test
 cd backend && pytest -q
 ```
-The tests cover the full dine-in flow (KOTs, partial and full voids, discounts, table transfer, split payment, reopen), delivery, cancellation, role permissions, purchase → issue → adjustment with weighted-average costing, purchase orders (approve, receive partly / fully, rejected and short lines, GRN cancel rollback, close, reorder suggestions), cash shifts (open, pay-in/out, drop, blind close with a note-and-coin count, over / short, manager review, refunds after a shift closed, the require-a-shift setting), and a run of every report.
+The tests cover the full dine-in flow (KOTs, partial and full voids, discounts, table transfer, split payment, reopen), delivery, cancellation, role permissions, purchase → issue → adjustment with weighted-average costing, purchase orders (approve, receive partly / fully, rejected and short lines, GRN cancel rollback, close, reorder suggestions), cash shifts (open, pay-in/out, drop, blind close with a note-and-coin count, over / short, manager review, refunds after a shift closed, the require-a-shift setting), the AI Business Analyst (role access, tool permissions, the read-only transaction, errors, and full chat turns driven by the SDK's scripted test model, so no OpenAI key is needed), and a run of every report.
 
 ---
 
@@ -165,6 +173,8 @@ The tests cover the full dine-in flow (KOTs, partial and full voids, discounts, 
 | `BACKUP_INTERVAL_HOURS` | `24` | Automatic backup interval (`0` turns it off) |
 | `BACKUP_KEEP` | `14` | How many automatic backups to keep |
 | `CORS_ORIGINS` | `http://localhost:3111` | Only needed if the API is called cross-origin |
+| `OPENAI_API_KEY` | *(empty = off)* | Turns on the AI Business Analyst |
+| `ANALYST_MODEL` | `gpt-5-mini` | OpenAI model the analyst uses |
 
 ## Project layout
 ```
@@ -176,8 +186,9 @@ backend/
     services.py      order totals, stock movements, weighted-average costing
     purchasing.py    purchase orders, goods received (GRN) and reorder suggestions
     shifts.py        cash shifts: open, pay-in/out, drop, close with count, review
+    analyst.py       AI Business Analyst agent (OpenAI Agents SDK, read-only report tools)
     routers/         auth, settings, menu, tables, customers, orders (+KDS),
-                     inventory, purchase_orders, shifts, expenses, reports (+dashboard)
+                     inventory, purchase_orders, shifts, expenses, reports (+dashboard), analyst
     seed.py          admin/settings + demo data
   tests/             pytest API tests
 frontend/

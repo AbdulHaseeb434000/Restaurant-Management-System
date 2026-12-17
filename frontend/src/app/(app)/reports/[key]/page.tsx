@@ -4,7 +4,7 @@ import clsx from "clsx";
 import { ArrowLeft, Download, Printer } from "lucide-react";
 import Link from "next/link";
 import { useParams } from "next/navigation";
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import {
   Bar,
   BarChart,
@@ -70,6 +70,14 @@ export default function ReportPage() {
   const { settings, hasRole } = useAuth();
   const [dateFrom, setDateFrom] = useState(key === "day-end" ? isoDate() : daysAgo(6));
   const [dateTo, setDateTo] = useState(isoDate());
+  // links from elsewhere (e.g. the AI analyst's sources) can open a report for an exact period
+  useEffect(() => {
+    const q = new URLSearchParams(window.location.search);
+    const from = q.get("date_from");
+    const to = q.get("date_to");
+    if (from && /^\d{4}-\d{2}-\d{2}$/.test(from)) setDateFrom(from);
+    if (to && /^\d{4}-\d{2}-\d{2}$/.test(to)) setDateTo(to);
+  }, []);
   const { data, error, loading } = useApi<ReportResult>(`/reports/${key}`, { date_from: dateFrom, date_to: dateTo });
 
   const setRange = (r: (typeof RANGES)[number]) => {
