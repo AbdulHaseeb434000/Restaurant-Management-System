@@ -20,6 +20,10 @@ class Settings(BaseSettings):
     # AI Business Analyst (read-only agent). Leave OPENAI_API_KEY empty to switch it off.
     openai_api_key: str = ""
     analyst_model: str = "gpt-5-mini"
+    # Calculation sandbox for the analyst (pandas in a locked container). Empty URL = tool switched off.
+    sandbox_url: str = ""
+    sandbox_token: str = ""
+    sandbox_timeout_seconds: float = 20
 
 
 settings = Settings()
