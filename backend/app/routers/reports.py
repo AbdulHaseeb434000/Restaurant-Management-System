@@ -985,7 +985,7 @@ def shift_closings(c: Ctx):
 
 # =========================================================================== endpoints
 
-def _can_run(rep: Report, user: User) -> bool:
+def can_run(rep: Report, user: User) -> bool:
     return user.role in ("admin", "manager") or user.role in rep.extra_roles
 
 
@@ -994,7 +994,7 @@ def list_reports(user: User = Depends(get_current_user)):
     return [
         {"key": r.key, "title": r.title, "group": r.group, "description": r.description, "uses_dates": r.uses_dates}
         for r in REPORTS.values()
-        if _can_run(r, user)
+        if can_run(r, user)
     ]
 
 
@@ -1009,9 +1009,14 @@ def run_report(
     rep = REPORTS.get(key)
     if not rep:
         raise HTTPException(status_code=404, detail="Report not found")
-    if not _can_run(rep, user):
+    if not can_run(rep, user):
         raise HTTPException(status_code=403, detail="You do not have permission for this report")
-    start, end, d_from, d_to = day_range(date_from, date_to, default_days=0 if key == "day-end" else 6)
+    return execute_report(db, rep, date_from, date_to)
+
+
+def execute_report(db: Session, rep: Report, date_from: date | None, date_to: date | None) -> dict:
+    """Run one report for a date range. Shared by the reports screen and the AI Business Analyst."""
+    start, end, d_from, d_to = day_range(date_from, date_to, default_days=0 if rep.key == "day-end" else 6)
     result = rep.fn(Ctx(db, start, end, d_from, d_to))
     return {
         "key": rep.key,
@@ -1029,6 +1034,11 @@ def run_report(
 
 @router.get("/dashboard")
 def dashboard(db: Session = Depends(get_db), _: User = Depends(require_roles("manager", "cashier"))):
+    return dashboard_data(db)
+
+
+def dashboard_data(db: Session) -> dict:
+    """Today's live snapshot. Shared by the dashboard screen and the AI Business Analyst."""
     t = today()
     start, end, *_ = day_range(t, t)
     c = Ctx(db, start, end, t, t)

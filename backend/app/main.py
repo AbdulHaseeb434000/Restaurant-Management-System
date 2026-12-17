@@ -10,6 +10,7 @@ from .config import settings
 from .database import SessionLocal
 from .migrate import run_migrations
 from .routers import (
+    analyst,
     auth,
     backup,
     customers,
@@ -63,7 +64,7 @@ app.add_middleware(
     allow_headers=["*"],
 )
 
-for r in (auth, backup, settings_router, menu, tables, customers, orders, inventory, purchase_orders, shifts, staff, expenses, reports):
+for r in (auth, analyst, backup, settings_router, menu, tables, customers, orders, inventory, purchase_orders, shifts, staff, expenses, reports):
     app.include_router(r.router)
 
 
