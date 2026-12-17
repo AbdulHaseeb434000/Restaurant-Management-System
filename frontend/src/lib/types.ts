@@ -7,6 +7,7 @@ export interface User {
   full_name: string;
   role: Role;
   is_active: boolean;
+  hourly_rate: number;
   created_at: string;
 }
 
@@ -24,6 +25,11 @@ export interface AppSettings {
   require_open_shift: boolean;
   blind_close: boolean;
   shift_variance_tolerance: number;
+  clock_in_early_minutes: number;
+  late_grace_minutes: number;
+  require_schedule_for_clock_in: boolean;
+  require_clock_in_for_till: boolean;
+  weekly_overtime_hours: number;
 }
 
 export interface RecipeLine {
@@ -478,4 +484,127 @@ export interface CashShift {
   review_notes: string;
   expected_hidden: boolean;
   movements: CashMovement[];
+}
+
+// ------------------------------------------------------------------ staff roster / time clock
+
+export interface StaffMember {
+  id: number;
+  full_name: string;
+  role: Role;
+  hourly_rate: number | null;
+}
+
+export interface RosterShift {
+  id: number;
+  user_id: number;
+  user_name: string;
+  user_role: Role;
+  shift_date: string;
+  start_at: string;
+  end_at: string;
+  start_time: string;
+  end_time: string;
+  break_minutes: number;
+  paid_hours: number;
+  position: string;
+  notes: string;
+  status: "draft" | "published" | "cancelled";
+  published_at: string | null;
+  estimated_cost: number | null;
+}
+
+export interface RosterTotals {
+  user_id?: number | null;
+  user_name?: string | null;
+  day?: string | null;
+  shifts: number;
+  paid_hours: number;
+  estimated_cost: number | null;
+}
+
+export interface Roster {
+  date_from: string;
+  date_to: string;
+  shifts: RosterShift[];
+  people: RosterTotals[];
+  days: RosterTotals[];
+  paid_hours: number;
+  estimated_cost: number | null;
+  shift_count: number;
+}
+
+export interface TimeEntry {
+  id: number;
+  user_id: number;
+  user_name: string;
+  user_role: Role;
+  work_date: string;
+  clock_in_at: string;
+  clock_out_at: string | null;
+  status: "open" | "closed" | "approved";
+  on_break: boolean;
+  break_started_at: string | null;
+  break_minutes: number;
+  worked_hours: number;
+  roster_shift_id: number | null;
+  scheduled_start: string | null;
+  scheduled_end: string | null;
+  position: string;
+  late_minutes: number;
+  is_late: boolean;
+  left_early_minutes: number;
+  left_early: boolean;
+  needs_attention: boolean;
+  notes: string;
+  edited_at: string | null;
+  edited_by_name: string | null;
+  edit_reason: string;
+  approved_at: string | null;
+  approved_by_name: string | null;
+  cash_shifts: string[];
+  estimated_cost: number | null;
+}
+
+export interface ClockStatus {
+  user_id: number;
+  user_name: string;
+  clocked_in: boolean;
+  entry: TimeEntry | null;
+  shift: { id: number; start_at: string; end_at: string; position: string; break_minutes: number } | null;
+  open_cash_shift: string | null;
+  require_clock_in_for_till: boolean;
+}
+
+export interface TimesheetRow {
+  user_id: number;
+  user_name: string;
+  user_role: Role;
+  scheduled_shifts: number;
+  scheduled_hours: number;
+  entries: number;
+  worked_hours: number;
+  break_hours: number;
+  difference_hours: number;
+  overtime_hours: number;
+  late_count: number;
+  late_minutes: number;
+  left_early_count: number;
+  no_shows: number;
+  open_entries: number;
+  unapproved_entries: number;
+  hourly_rate: number | null;
+  estimated_cost: number | null;
+}
+
+export interface Timesheet {
+  date_from: string;
+  date_to: string;
+  weekly_overtime_hours: number;
+  rows: TimesheetRow[];
+  scheduled_hours: number;
+  worked_hours: number;
+  overtime_hours: number;
+  estimated_cost: number | null;
+  no_show_shifts: { id: number; user_id: number; user_name: string; shift_date: string; start_at: string; end_at: string; position: string }[];
 }

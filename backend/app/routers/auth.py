@@ -54,6 +54,7 @@ def create_user(data: UserCreate, db: Session = Depends(get_db), _: User = Depen
         password_hash=hash_password(data.password),
         role=data.role,
         is_active=data.is_active,
+        hourly_rate=data.hourly_rate,
     )
     db.add(user)
     commit_or_409(db, "Username already exists")
@@ -73,6 +74,8 @@ def update_user(
         user.role = data.role
     if data.is_active is not None:
         user.is_active = data.is_active
+    if data.hourly_rate is not None:
+        user.hourly_rate = data.hourly_rate
     if data.password:
         user.password_hash = hash_password(data.password)
     db.commit()

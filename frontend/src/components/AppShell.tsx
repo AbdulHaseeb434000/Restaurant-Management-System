@@ -2,11 +2,13 @@
 
 import clsx from "clsx";
 import {
+  AlarmClock,
   Banknote,
   BarChart3,
   Bike,
   BookOpen,
   CalendarCheck,
+  CalendarDays,
   Boxes,
   ChefHat,
   ClipboardList,
@@ -55,6 +57,13 @@ const NAV: { section: string; items: NavItem[] }[] = [
       { href: "/deliveries", label: "Deliveries", icon: Bike, roles: ["manager", "cashier"] },
       { href: "/shifts", label: "Cash Shifts", icon: Banknote, roles: ["manager", "cashier"] },
       { href: "/customers", label: "Customers", icon: Users, roles: ["manager", "cashier", "waiter"] },
+    ],
+  },
+  {
+    section: "Staff",
+    items: [
+      { href: "/staff/time-clock", label: "Time Clock", icon: AlarmClock, roles: ["manager", "cashier", "waiter", "kitchen", "storekeeper"] },
+      { href: "/staff/schedule", label: "Staff Schedule", icon: CalendarDays, roles: ["manager", "cashier", "waiter", "kitchen", "storekeeper"] },
     ],
   },
   {

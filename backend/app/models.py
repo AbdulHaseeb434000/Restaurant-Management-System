@@ -42,6 +42,8 @@ class User(TimestampMixin, Base):
     # admin | manager | cashier | waiter | kitchen | storekeeper
     role: Mapped[str] = mapped_column(String(20), default="cashier")
     is_active: Mapped[bool] = mapped_column(Boolean, default=True)
+    # pay per hour, used only to estimate labour cost on the roster and timesheets (0 = not set)
+    hourly_rate: Mapped[Decimal] = mapped_column(Money, default=0, server_default="0")
 
 
 class AppSetting(Base):
@@ -70,6 +72,18 @@ class AppSetting(Base):
     require_open_shift: Mapped[bool] = mapped_column(Boolean, default=False, server_default=false())
     blind_close: Mapped[bool] = mapped_column(Boolean, default=True, server_default=true())
     shift_variance_tolerance: Mapped[Decimal] = mapped_column(Money, default=0, server_default="0")
+    # Staff time clock
+    #   clock_in_early_minutes   - how early before a rostered shift a clock-in still counts for that shift
+    #   late_grace_minutes       - clocking in later than this after the shift start counts as late
+    #   require_schedule_for_clock_in - staff can only clock in for a published rostered shift
+    #   require_clock_in_for_till - a cash shift can only be opened while clocked in, and must be
+    #                               closed before clocking out
+    #   weekly_overtime_hours    - hours worked in a week (Mon-Sun) above this count as overtime
+    clock_in_early_minutes: Mapped[int] = mapped_column(Integer, default=30, server_default="30")
+    late_grace_minutes: Mapped[int] = mapped_column(Integer, default=5, server_default="5")
+    require_schedule_for_clock_in: Mapped[bool] = mapped_column(Boolean, default=False, server_default=false())
+    require_clock_in_for_till: Mapped[bool] = mapped_column(Boolean, default=False, server_default=false())
+    weekly_overtime_hours: Mapped[Decimal] = mapped_column(Numeric(5, 2), default=48, server_default="48")
 
 
 # --------------------------------------------------------------------------- menu
@@ -310,6 +324,86 @@ class CashMovement(TimestampMixin, Base):
 
     shift: Mapped[CashShift] = relationship(back_populates="movements")
     created_by: Mapped[User | None] = relationship()
+
+
+# --------------------------------------------------------------------------- staff roster / time clock
+
+class RosterShift(TimestampMixin, Base):
+    """A planned work shift on the staff roster: who works when, in which position.
+
+    Separate from CashShift (a till session). Times are stored as moments; shift_date is the
+    business date the shift starts on, so a shift can run past midnight.
+    """
+
+    __tablename__ = "roster_shifts"
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    user_id: Mapped[int] = mapped_column(ForeignKey("users.id"), index=True)
+    shift_date: Mapped[date] = mapped_column(Date, index=True)
+    start_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), index=True)
+    end_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
+    break_minutes: Mapped[int] = mapped_column(Integer, default=0)  # planned unpaid break
+    position: Mapped[str] = mapped_column(String(40), default="")  # e.g. Cashier, Grill, Floor
+    notes: Mapped[str] = mapped_column(String(255), default="")
+    # draft (only managers see it) | published (staff see it) | cancelled
+    status: Mapped[str] = mapped_column(String(20), default="draft", index=True)
+    published_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    created_by_id: Mapped[int | None] = mapped_column(ForeignKey("users.id"), nullable=True)
+    updated_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+
+    user: Mapped[User] = relationship(foreign_keys=[user_id])
+
+
+class TimeEntry(TimestampMixin, Base):
+    """One clock-in to clock-out period of a staff member (a timesheet line)."""
+
+    __tablename__ = "time_entries"
+    __table_args__ = (
+        # one open (clocked-in) entry per user
+        Index("uq_time_entry_open_user", "user_id", unique=True, postgresql_where=text("status = 'open'")),
+    )
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    user_id: Mapped[int] = mapped_column(ForeignKey("users.id"), index=True)
+    roster_shift_id: Mapped[int | None] = mapped_column(
+        ForeignKey("roster_shifts.id", ondelete="SET NULL"), nullable=True, index=True
+    )
+    work_date: Mapped[date] = mapped_column(Date, index=True)  # business date of the clock-in
+    clock_in_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), index=True)
+    clock_out_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    # total unpaid break; worked out from the break punches at clock-out, or set by a manager
+    break_minutes: Mapped[int] = mapped_column(Integer, default=0)
+    # open (clocked in) | closed (clocked out) | approved (signed off by a manager; locked)
+    status: Mapped[str] = mapped_column(String(20), default="open", index=True)
+    notes: Mapped[str] = mapped_column(String(255), default="")
+    clock_in_by_id: Mapped[int | None] = mapped_column(ForeignKey("users.id"), nullable=True)
+    clock_out_by_id: Mapped[int | None] = mapped_column(ForeignKey("users.id"), nullable=True)
+    edited_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    edited_by_id: Mapped[int | None] = mapped_column(ForeignKey("users.id"), nullable=True)
+    edit_reason: Mapped[str] = mapped_column(String(255), default="")
+    approved_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    approved_by_id: Mapped[int | None] = mapped_column(ForeignKey("users.id"), nullable=True)
+
+    user: Mapped[User] = relationship(foreign_keys=[user_id])
+    roster_shift: Mapped[RosterShift | None] = relationship()
+    edited_by: Mapped[User | None] = relationship(foreign_keys=[edited_by_id])
+    approved_by: Mapped[User | None] = relationship(foreign_keys=[approved_by_id])
+    breaks: Mapped[list["TimeBreak"]] = relationship(
+        back_populates="entry", cascade="all, delete-orphan", order_by="TimeBreak.id"
+    )
+
+
+class TimeBreak(Base):
+    """A break taken while clocked in."""
+
+    __tablename__ = "time_breaks"
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    entry_id: Mapped[int] = mapped_column(ForeignKey("time_entries.id", ondelete="CASCADE"), index=True)
+    start_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
+    end_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+
+    entry: Mapped[TimeEntry] = relationship(back_populates="breaks")
 
 
 # --------------------------------------------------------------------------- inventory

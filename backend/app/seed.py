@@ -403,7 +403,63 @@ def seed_demo(db: Session) -> None:
             db.add(order)
         db.flush()
     _seed_demo_purchase_orders(db, users, t0)
+    _seed_demo_staff(db, users, admin, t0, rng)
     db.commit()
+
+
+# role -> (hourly rate, start hour, end hour, break minutes, position, weekday off (Mon=0))
+DEMO_ROSTER = {
+    "manager": (700, 11, 20, 60, "Manager", 6),
+    "cashier": (300, 12, 21, 45, "Cashier", 1),
+    "waiter": (250, 12, 22, 60, "Floor", 2),
+    "kitchen": (400, 11, 23, 60, "Grill", 3),
+    "storekeeper": (280, 9, 17, 60, "Store", 6),
+}
+
+
+def _seed_demo_staff(db: Session, users: dict, admin: User, t0, rng: random.Random) -> None:
+    """Last week and this week published, next week as drafts; clock-ins for shifts already over
+    (last week approved, this week waiting for approval), with one late arrival and one no-show."""
+    from .models import RosterShift, TimeEntry
+    from .roster import shift_window, week_start
+
+    now = datetime.now(TZ)
+    monday = week_start(t0) - timedelta(days=7)
+    late_done = no_show_done = False
+    for role, (rate, start_h, end_h, brk, position, off) in DEMO_ROSTER.items():
+        user = users[role]
+        user.hourly_rate = Decimal(rate)
+        for n in range(21):
+            day = monday + timedelta(days=n)
+            if day.weekday() == off:
+                continue
+            start_at, end_at = shift_window(day, time(start_h), time(end_h))
+            published = n < 14
+            shift = RosterShift(
+                user_id=user.id, shift_date=day, start_at=start_at, end_at=end_at, break_minutes=brk,
+                position=position, notes="", status="published" if published else "draft",
+                published_at=start_at - timedelta(days=7) if published else None, created_by_id=admin.id,
+            )
+            db.add(shift)
+            db.flush()
+            if not published or end_at > now:
+                continue
+            if role == "waiter" and not no_show_done and day >= week_start(t0):
+                no_show_done = True  # nobody clocked in for this one
+                continue
+            late = role == "kitchen" and not late_done and day >= week_start(t0)
+            late_done = late_done or late
+            clock_in = start_at + timedelta(minutes=35 if late else rng.randint(-10, 4))
+            clock_out = end_at + timedelta(minutes=rng.randint(-5, 20))
+            approved = day < week_start(t0)
+            db.add(TimeEntry(
+                user_id=user.id, roster_shift_id=shift.id, work_date=day, clock_in_at=clock_in,
+                clock_out_at=clock_out, break_minutes=brk + rng.randint(-5, 10), status="approved" if approved else "closed",
+                notes="Traffic" if late else "", clock_in_by_id=user.id, clock_out_by_id=user.id, edit_reason="",
+                approved_at=min(clock_out + timedelta(days=2), now) if approved else None,
+                approved_by_id=admin.id if approved else None,
+            ))
+    db.flush()
 
 
 def _seed_demo_purchase_orders(db: Session, users: dict, t0) -> None:
