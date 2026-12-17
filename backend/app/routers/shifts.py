@@ -14,21 +14,21 @@ from fastapi import APIRouter, Depends, HTTPException
 from sqlalchemy import select
 from sqlalchemy.orm import Session, joinedload
 
-from .. import shifts
+from .. import audit, shifts
 from ..database import get_db
 from ..models import CashShift, User
 from ..schemas import CashMovementIn, ShiftCloseIn, ShiftOpenIn, ShiftOut, ShiftReviewIn
-from ..security import CASHIERS, require_roles
+from ..security import has_perm, require_permission
 from ..utils import day_range, get_app_settings
 
 router = APIRouter(prefix="/api/shifts", tags=["shifts"])
 
-till_user = require_roles(*CASHIERS)
-manager = require_roles("manager")
+till_user = require_permission("shifts.till", "shifts.manage")
+manager = require_permission("shifts.manage")
 
 
 def _is_manager(user: User) -> bool:
-    return user.role in ("admin", "manager")
+    return has_perm(user, "shifts.manage")
 
 
 def _out(db: Session, shift: CashShift, user: User) -> ShiftOut:
@@ -116,6 +116,13 @@ def close_shift(shift_id: int, data: ShiftCloseIn, db: Session = Depends(get_db)
         db, shift, user, get_app_settings(db), data.counted_cash,
         [(d.value, d.count) for d in data.denominations], data.notes,
     )
+    v = shift.variance or 0
+    audit.record(db, user, "shift.close", entity_type="cash_shift", entity_id=shift.id,
+                 summary=f"Closed {shift.shift_no}: counted {shift.counted_cash or 0:,.2f}, expected {shift.expected_cash or 0:,.2f}, "
+                         + ("balanced" if v == 0 else f"{'over' if v > 0 else 'short'} {abs(v):,.2f}")
+                         + (" (over tolerance)" if shift.over_tolerance else ""),
+                 after={"counted": shift.counted_cash, "expected": shift.expected_cash, "variance": shift.variance,
+                        "over_tolerance": shift.over_tolerance})
     db.commit()
     return _out(db, shift, user)
 
@@ -124,5 +131,7 @@ def close_shift(shift_id: int, data: ShiftCloseIn, db: Session = Depends(get_db)
 def review_shift(shift_id: int, data: ShiftReviewIn, db: Session = Depends(get_db), user: User = Depends(manager)):
     shift = shifts.get_shift(db, shift_id, lock=True)
     shifts.review_shift(db, shift, user, data.notes)
+    audit.record(db, user, "shift.review", entity_type="cash_shift", entity_id=shift.id,
+                 summary=f"Reviewed {shift.shift_no} (over/short {shift.variance or 0:,.2f})" + (f": {data.notes}" if data.notes else ""))
     db.commit()
     return _out(db, shift, user)

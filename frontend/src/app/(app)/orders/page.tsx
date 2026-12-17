@@ -15,7 +15,7 @@ import type { OrderListItem } from "@/lib/types";
 export default function OrdersPage() {
   const toast = useToast();
   const confirm = useConfirm();
-  const { hasRole } = useAuth();
+  const { can } = useAuth();
   const [status, setStatus] = useState("");
   const [orderType, setOrderType] = useState("");
   const [dateFrom, setDateFrom] = useState(isoDate());
@@ -102,7 +102,7 @@ export default function OrdersPage() {
                   <td className="whitespace-nowrap text-right">
                     <Link href={`/pos?order=${o.id}`} className="btn-ghost btn-sm" title="Open"><Eye size={15} /></Link>
                     <Link href={`/print/receipt/${o.id}`} target="_blank" className="btn-ghost btn-sm" title="Receipt"><Printer size={15} /></Link>
-                    {o.status === "completed" && hasRole("manager") && (
+                    {o.status === "completed" && can("orders.reopen") && (
                       <button className="btn-ghost btn-sm" title="Reopen" onClick={() => reopen(o)}><RotateCcw size={15} /></button>
                     )}
                   </td>

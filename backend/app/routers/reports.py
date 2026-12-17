@@ -43,7 +43,7 @@ from ..models import (
     User,
 )
 from ..purchasing import on_order_quantities, suggested_order_qty
-from ..security import get_current_user, require_roles
+from ..security import get_current_user, has_perm, require_permission
 from ..utils import day_range, get_app_settings, today
 
 router = APIRouter(prefix="/api", tags=["reports"])
@@ -84,15 +84,15 @@ class Report:
     description: str
     fn: Callable[[Ctx], dict]
     uses_dates: bool = True
-    extra_roles: tuple[str, ...] = ()  # roles besides admin/manager allowed to run it
+    permission: str = ""  # besides reports.view, this permission also lets a role run it
 
 
 REPORTS: dict[str, Report] = {}
 
 
-def report(key: str, title: str, group: str, description: str, uses_dates: bool = True, extra_roles: tuple = ()):
+def report(key: str, title: str, group: str, description: str, uses_dates: bool = True, permission: str = ""):
     def deco(fn):
-        REPORTS[key] = Report(key, title, group, description, fn, uses_dates, extra_roles)
+        REPORTS[key] = Report(key, title, group, description, fn, uses_dates, permission)
         return fn
 
     return deco
@@ -868,7 +868,7 @@ def ingredient_variance(c: Ctx):
 
 @report("day-end", "Day-End (Z) Summary", "Sales",
         "Shift / day closing summary: sales, collections by method, voids and expected cash in drawer.",
-        extra_roles=("cashier",))
+        permission="reports.day_end")
 def day_end(c: Ctx):
     rows: list[dict] = []
 
@@ -986,7 +986,7 @@ def shift_closings(c: Ctx):
 # =========================================================================== endpoints
 
 def can_run(rep: Report, user: User) -> bool:
-    return user.role in ("admin", "manager") or user.role in rep.extra_roles
+    return has_perm(user, "reports.view") or bool(rep.permission and has_perm(user, rep.permission))
 
 
 @router.get("/reports")
@@ -1033,7 +1033,7 @@ def execute_report(db: Session, rep: Report, date_from: date | None, date_to: da
 # =========================================================================== dashboard
 
 @router.get("/dashboard")
-def dashboard(db: Session = Depends(get_db), _: User = Depends(require_roles("manager", "cashier"))):
+def dashboard(db: Session = Depends(get_db), _: User = Depends(require_permission("dashboard.view"))):
     return dashboard_data(db)
 
 

@@ -21,8 +21,8 @@ const REASONS = [
 
 export default function AdjustmentsPage() {
   const toast = useToast();
-  const { user } = useAuth();
-  const isKitchen = user?.role === "kitchen";
+  const { can } = useAuth();
+  const isKitchen = !can("inventory.adjust_store"); // may only adjust kitchen stock
   const [dateFrom, setDateFrom] = useState(daysAgo(14));
   const [dateTo, setDateTo] = useState(isoDate());
   const [location, setLocation] = useState("");

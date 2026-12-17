@@ -5,7 +5,7 @@ from sqlalchemy.orm import Session
 from ..database import get_db
 from ..models import Customer, Order, User
 from ..schemas import CustomerIn, CustomerOut
-from ..security import FRONT_OF_HOUSE, MANAGERS, get_current_user, require_roles
+from ..security import get_current_user, require_permission
 from ..utils import commit_or_409, get_or_404
 
 router = APIRouter(prefix="/api/customers", tags=["customers"])
@@ -51,7 +51,7 @@ def get_by_phone(phone: str, db: Session = Depends(get_db), _: User = Depends(ge
 
 
 @router.post("", response_model=CustomerOut, status_code=201)
-def create_customer(data: CustomerIn, db: Session = Depends(get_db), _: User = Depends(require_roles(*FRONT_OF_HOUSE))):
+def create_customer(data: CustomerIn, db: Session = Depends(get_db), _: User = Depends(require_permission("customers.edit"))):
     c = Customer(**data.model_dump())
     c.phone = c.phone.strip()
     db.add(c)
@@ -61,7 +61,7 @@ def create_customer(data: CustomerIn, db: Session = Depends(get_db), _: User = D
 
 @router.put("/{customer_id}", response_model=CustomerOut)
 def update_customer(
-    customer_id: int, data: CustomerIn, db: Session = Depends(get_db), _: User = Depends(require_roles(*FRONT_OF_HOUSE))
+    customer_id: int, data: CustomerIn, db: Session = Depends(get_db), _: User = Depends(require_permission("customers.edit"))
 ):
     c = get_or_404(db, Customer, customer_id, "Customer")
     for k, v in data.model_dump().items():
@@ -72,7 +72,7 @@ def update_customer(
 
 
 @router.delete("/{customer_id}", status_code=204)
-def delete_customer(customer_id: int, db: Session = Depends(get_db), _: User = Depends(require_roles(*MANAGERS))):
+def delete_customer(customer_id: int, db: Session = Depends(get_db), _: User = Depends(require_permission("customers.delete"))):
     c = get_or_404(db, Customer, customer_id, "Customer")
     if db.scalar(select(func.count(Order.id)).where(Order.customer_id == customer_id)):
         raise HTTPException(status_code=400, detail="Customer has orders and cannot be deleted")

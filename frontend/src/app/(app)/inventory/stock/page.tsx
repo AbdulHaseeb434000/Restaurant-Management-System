@@ -22,7 +22,7 @@ export default function StockPage() {
 
 function Stock() {
   const params = useSearchParams();
-  const { hasRole } = useAuth();
+  const { can } = useAuth();
   const [lowOnly, setLowOnly] = useState(params.get("low") === "1");
   const [search, setSearch] = useState("");
   const [cat, setCat] = useState("");
@@ -40,7 +40,7 @@ function Stock() {
     };
   }, [all]);
 
-  const isStore = hasRole("manager", "storekeeper");
+  const isStore = can("inventory.manage");
 
   return (
     <div>

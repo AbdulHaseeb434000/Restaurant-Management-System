@@ -35,13 +35,16 @@ from sqlalchemy.orm import Session
 from .config import settings
 from .database import SessionLocal
 from .models import User
+from .permissions import ADMIN_ROLE, ALL_KEYS, DEFAULT_GRANTS
+from .security import has_perm, user_permissions
 from .routers.reports import REPORTS, can_run, dashboard_data, execute_report
 from .sandbox_client import run_in_sandbox, sandbox_enabled
 from .utils import get_app_settings, today
 
-# Roles that may use the analyst. Admin always passes. Kept to owners/managers because the reports
-# it reads (profit, staff performance, costing) are manager-only on the Reports screen too.
-ANALYST_ROLES = ("admin", "manager")
+# Permission needed to use the analyst (admin always has it). By default only managers hold it, because
+# the reports it reads (profit, staff performance, costing) are manager-only on the Reports screen too.
+# Whoever uses it, it only reads the reports that user's role may run.
+ANALYST_PERMISSION = "analyst.use"
 
 MAX_ROWS_TO_MODEL = 50  # rows of one report handed to the model; totals always cover every row
 MAX_RANGE_DAYS = 400  # longest date range one tool call may ask for
@@ -52,7 +55,7 @@ MAX_CALC_ROWS = 5000  # rows of one report sent to the sandbox (all of them, not
 
 
 def analyst_allowed(user: User) -> bool:
-    return user.role in ANALYST_ROLES
+    return has_perm(user, ANALYST_PERMISSION)
 
 
 def analyst_configured() -> bool:
@@ -102,15 +105,22 @@ class AnalystContext:
     user_id: int
     role: str
     sources: list[dict] = field(default_factory=list)  # reports the agent read, shown under the answer
+    # the asking user's permissions (from the Roles & Permissions screen); None = the role's defaults
+    perms: frozenset[str] | None = None
 
     def can_run(self, report_key: str) -> bool:
         rep = REPORTS.get(report_key)
-        return rep is not None and can_run(rep, _RoleOnly(self.role))
+        if self.perms is None:
+            self.perms = ALL_KEYS if self.role == ADMIN_ROLE else frozenset(DEFAULT_GRANTS.get(self.role, ()))
+        return rep is not None and can_run(rep, _Asker(self.role, self.perms))
 
 
 @dataclass
-class _RoleOnly:
+class _Asker:
+    """Just enough of a user for the report permission check."""
+
     role: str
+    perms: frozenset[str]
 
 
 def list_reports_data(ctx: AnalystContext) -> list[dict]:
@@ -339,7 +349,7 @@ def _restaurant_info() -> tuple[str, str]:
 async def answer_question(user: User, question: str, history: list[dict]) -> dict:
     """Run the agent for one question. `history` is the earlier chat as [{role, content}] (user/assistant)."""
     restaurant, currency = await asyncio.to_thread(_restaurant_info)
-    ctx = AnalystContext(user_id=user.id, role=user.role)
+    ctx = AnalystContext(user_id=user.id, role=user.role, perms=user_permissions(user))
     agent = build_agent(get_model(), restaurant, currency)
     items: list[dict] = [{"role": m["role"], "content": m["content"]} for m in history]
     items.append({"role": "user", "content": question})

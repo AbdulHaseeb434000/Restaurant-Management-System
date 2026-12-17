@@ -17,7 +17,7 @@ export default function LoginPage() {
   usePageTitle("Sign in");
 
   useEffect(() => {
-    if (!loading && user) router.replace(homeFor(user.role));
+    if (!loading && user) router.replace(homeFor(user.role, user.permissions));
   }, [loading, user, router]);
 
   const submit = async (e: React.FormEvent) => {
@@ -26,7 +26,7 @@ export default function LoginPage() {
     setError(null);
     try {
       const u = await login(username.trim(), password);
-      router.replace(homeFor(u.role));
+      router.replace(homeFor(u.role, u.permissions));
     } catch (err) {
       setError((err as Error).message);
     } finally {

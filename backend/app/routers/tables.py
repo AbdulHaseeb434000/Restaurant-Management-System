@@ -5,7 +5,7 @@ from sqlalchemy.orm import Session, joinedload
 from ..database import get_db
 from ..models import DiningArea, DiningTable, Order, User
 from ..schemas import AreaIn, AreaOut, TableIn, TableOut, TableStatusIn
-from ..security import FRONT_OF_HOUSE, MANAGERS, get_current_user, require_roles
+from ..security import get_current_user, require_permission
 from ..utils import commit_or_409, get_or_404
 
 router = APIRouter(prefix="/api", tags=["tables"])
@@ -37,7 +37,7 @@ def list_areas(db: Session = Depends(get_db), _: User = Depends(get_current_user
 
 
 @router.post("/areas", response_model=AreaOut, status_code=201)
-def create_area(data: AreaIn, db: Session = Depends(get_db), _: User = Depends(require_roles(*MANAGERS))):
+def create_area(data: AreaIn, db: Session = Depends(get_db), _: User = Depends(require_permission("tables.manage"))):
     area = DiningArea(name=data.name)
     db.add(area)
     commit_or_409(db, "Area already exists")
@@ -45,7 +45,7 @@ def create_area(data: AreaIn, db: Session = Depends(get_db), _: User = Depends(r
 
 
 @router.put("/areas/{area_id}", response_model=AreaOut)
-def update_area(area_id: int, data: AreaIn, db: Session = Depends(get_db), _: User = Depends(require_roles(*MANAGERS))):
+def update_area(area_id: int, data: AreaIn, db: Session = Depends(get_db), _: User = Depends(require_permission("tables.manage"))):
     area = get_or_404(db, DiningArea, area_id, "Area")
     area.name = data.name
     commit_or_409(db, "Area already exists")
@@ -53,7 +53,7 @@ def update_area(area_id: int, data: AreaIn, db: Session = Depends(get_db), _: Us
 
 
 @router.delete("/areas/{area_id}", status_code=204)
-def delete_area(area_id: int, db: Session = Depends(get_db), _: User = Depends(require_roles(*MANAGERS))):
+def delete_area(area_id: int, db: Session = Depends(get_db), _: User = Depends(require_permission("tables.manage"))):
     area = get_or_404(db, DiningArea, area_id, "Area")
     if db.scalar(select(func.count(DiningTable.id)).where(DiningTable.area_id == area_id)):
         raise HTTPException(status_code=400, detail="Area has tables. Move or delete them first.")
@@ -73,7 +73,7 @@ def list_tables(include_inactive: bool = False, db: Session = Depends(get_db), _
 
 
 @router.post("/tables", response_model=TableOut, status_code=201)
-def create_table(data: TableIn, db: Session = Depends(get_db), _: User = Depends(require_roles(*MANAGERS))):
+def create_table(data: TableIn, db: Session = Depends(get_db), _: User = Depends(require_permission("tables.manage"))):
     if data.area_id:
         get_or_404(db, DiningArea, data.area_id, "Area")
     table = DiningTable(**data.model_dump())
@@ -85,7 +85,7 @@ def create_table(data: TableIn, db: Session = Depends(get_db), _: User = Depends
 
 @router.put("/tables/{table_id}", response_model=TableOut)
 def update_table(
-    table_id: int, data: TableIn, db: Session = Depends(get_db), _: User = Depends(require_roles(*MANAGERS))
+    table_id: int, data: TableIn, db: Session = Depends(get_db), _: User = Depends(require_permission("tables.manage"))
 ):
     table = get_or_404(db, DiningTable, table_id, "Table")
     if data.area_id:
@@ -102,7 +102,7 @@ def set_table_status(
     table_id: int,
     data: TableStatusIn,
     db: Session = Depends(get_db),
-    _: User = Depends(require_roles(*FRONT_OF_HOUSE)),
+    _: User = Depends(require_permission("tables.status")),
 ):
     table = get_or_404(db, DiningTable, table_id, "Table")
     order = _open_orders_by_table(db).get(table.id)
@@ -114,7 +114,7 @@ def set_table_status(
 
 
 @router.delete("/tables/{table_id}", status_code=204)
-def delete_table(table_id: int, db: Session = Depends(get_db), _: User = Depends(require_roles(*MANAGERS))):
+def delete_table(table_id: int, db: Session = Depends(get_db), _: User = Depends(require_permission("tables.manage"))):
     table = get_or_404(db, DiningTable, table_id, "Table")
     if db.scalar(select(func.count(Order.id)).where(Order.table_id == table_id)):
         table.is_active = False  # keep order history
