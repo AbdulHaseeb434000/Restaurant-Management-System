@@ -23,6 +23,7 @@ import {
   PackagePlus,
   Receipt,
   Settings,
+  ShieldCheck,
   ShoppingCart,
   Sparkles,
   SlidersHorizontal,
@@ -91,6 +92,7 @@ const NAV: { section: string; items: NavItem[] }[] = [
       { href: "/expenses", label: "Expenses", icon: Wallet, roles: ["manager"] },
       { href: "/reports", label: "Reports", icon: BarChart3, roles: ["manager"] },
       { href: "/analyst", label: "Ask AI", icon: Sparkles, roles: ["manager"] },
+      { href: "/approvals", label: "AI Approvals", icon: ShieldCheck, roles: ["manager", "storekeeper"] },
     ],
   },
   {
