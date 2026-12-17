@@ -59,6 +59,8 @@ function PurchaseOrders() {
   useEffect(() => {
     if (params.get("new") === "1") setEditor({});
     if (params.get("reorder") === "1") setPicking(true);
+    const view = Number(params.get("view"));
+    if (view) setViewId(view); // opened from another screen, e.g. an approved AI proposal
   }, [params]);
 
   const openValue = (data ?? []).filter((p) => RECEIVABLE.includes(p.status)).reduce((s, p) => s + p.total - p.received_value, 0);

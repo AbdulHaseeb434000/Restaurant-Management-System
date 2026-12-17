@@ -65,6 +65,15 @@ Ask questions about the business in plain language, e.g. *"Was I profitable last
   - It starts with `docker compose up` and needs no setup. Without Docker (e.g. the Windows installer) `SANDBOX_URL` is empty and the tool is simply not offered. To run it by hand on Linux/macOS: `cd sandbox && pip install -r requirements.txt && python server.py`, then set `SANDBOX_URL=http://localhost:8000` in `backend/.env`. Its tests: `cd sandbox && pytest`.
 - **Privacy:** questions and the report figures needed to answer them are sent to OpenAI. SDK tracing to the OpenAI dashboard is turned off. Chats are not stored by the app; a conversation lasts until the browser tab is closed or *New chat* is pressed.
 
+### AI agents that suggest, you approve ("AI Approvals", admin, manager, storekeeper)
+Two agents look at your data and **suggest** actions. Each suggestion waits on the *AI Approvals* screen; nothing is ordered or changed until a person approves it.
+
+- **Inventory Agent** (manager, storekeeper): checks items at or below their reorder level, daily usage over the last 4 weeks, days of cover, what is already on order and past purchase prices, then suggests one purchase order per supplier. Approving creates the purchase order through the normal PO logic, marked *agent* and noting the proposal number. A manager's approval also approves the PO; a storekeeper's approval leaves it as a draft for a manager, just like a PO the storekeeper raised by hand. The app never contacts the supplier.
+- **Pricing Agent** (manager): checks price, recipe cost, food cost % and sales, and suggests menu price changes (at most 25% at a time). Approving changes the menu price. If someone changed the price after the suggestion, approval is refused.
+- **You stay in control.** The agents' only "write" tool saves a suggestion; their other tools read through the same read-only transactions as Ask AI. Before approving you can edit the quantities, costs or new price, or reject with a reason. Approval runs as you, with your role's permissions, in one transaction: if it fails (e.g. the supplier was deactivated), nothing is kept and the suggestion stays pending.
+- **Audit trail.** Every suggestion keeps its history: who ran the agent, the agent's reason, edits before approval, who approved or rejected it and when, failed approvals, and the purchase order it created.
+- **Setup:** the same `OPENAI_API_KEY` and `ANALYST_MODEL` as Ask AI. Without a key, existing suggestions can still be approved or rejected.
+
 ### Billing rules
 ```
 subtotal        = sum of non-cancelled lines
@@ -178,8 +187,8 @@ The tests cover the full dine-in flow (KOTs, partial and full voids, discounts, 
 | `BACKUP_INTERVAL_HOURS` | `24` | Automatic backup interval (`0` turns it off) |
 | `BACKUP_KEEP` | `14` | How many automatic backups to keep |
 | `CORS_ORIGINS` | `http://localhost:3111` | Only needed if the API is called cross-origin |
-| `OPENAI_API_KEY` | *(empty = off)* | Turns on the AI Business Analyst |
-| `ANALYST_MODEL` | `gpt-5-mini` | OpenAI model the analyst uses |
+| `OPENAI_API_KEY` | *(empty = off)* | Turns on the AI Business Analyst and the AI approval agents |
+| `ANALYST_MODEL` | `gpt-5-mini` | OpenAI model the analyst and agents use |
 | `SANDBOX_URL` | *(empty = off; `http://sandbox:8000` in Docker)* | Calculation sandbox the analyst sends pandas code to |
 | `SANDBOX_TOKEN` | *(empty)* | Optional shared secret between backend and sandbox (set the same value for both) |
 | `SANDBOX_TIMEOUT_SECONDS` | `20` | How long the backend waits for the sandbox |
@@ -195,9 +204,11 @@ backend/
     purchasing.py    purchase orders, goods received (GRN) and reorder suggestions
     shifts.py        cash shifts: open, pay-in/out, drop, close with count, review
     analyst.py       AI Business Analyst agent (OpenAI Agents SDK, read-only report tools)
+    proposals.py     AI suggestions waiting for approval: reorder and price change, approve/reject, audit trail
+    approval_agents.py  Inventory and Pricing agents (read-only tools + one tool that saves a suggestion)
     sandbox_client.py  calls the calculation sandbox for the analyst's run_calculation tool
     routers/         auth, settings, menu, tables, customers, orders (+KDS),
-                     inventory, purchase_orders, shifts, expenses, reports (+dashboard), analyst
+                     inventory, purchase_orders, shifts, expenses, reports (+dashboard), analyst, proposals
     seed.py          admin/settings + demo data
   tests/             pytest API tests
 sandbox/             calculation sandbox for Ask AI: server.py (HTTP), runner.py (one locked job), tests/
