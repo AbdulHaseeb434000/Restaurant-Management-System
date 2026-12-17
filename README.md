@@ -55,9 +55,14 @@ The **dashboard** shows today's sales, average order value, open orders, table o
 ### AI Business Analyst ("Ask AI", admin and manager)
 Ask questions about the business in plain language, e.g. *"Was I profitable last month?"* or *"Which items sold best this week and which didn't sell?"*. The analyst is an agent built with the OpenAI Agents SDK. It picks the right reports, runs them for the period you mean and answers with the figures, listing the reports it read (each one opens the full report for that period).
 
-- **Read-only by design.** The model never sees the database. It can only call three tools: *list reports*, *run a report* and *today's dashboard*. Each runs the same report code as the Reports screen inside a `READ ONLY` PostgreSQL transaction that is always rolled back, so nothing can be changed even by mistake.
+- **Read-only by design.** The model never sees the database. It can only call three reading tools: *list reports*, *run a report* and *today's dashboard*, plus *run a calculation* when the sandbox is on (below). Each runs the same report code as the Reports screen inside a `READ ONLY` PostgreSQL transaction that is always rolled back, so nothing can be changed even by mistake.
 - **Same permissions as the Reports screen.** Only admins and managers see *Ask AI*; the analyst can only run reports the user may run.
 - **Setup:** add `OPENAI_API_KEY=sk-...` to `backend/.env` (optionally `ANALYST_MODEL`, default `gpt-5-mini`) and restart the backend. Without a key the screen says how to switch it on. With Docker, set `OPENAI_API_KEY` in your shell or a `.env` file next to `docker-compose.yml`.
+- **Calculation sandbox.** For arithmetic across rows (averages per weekday, growth %, ranking, comparing periods) the analyst writes a few lines of pandas and runs them with *run a calculation*. The backend loads every row of the reports it names through the same read-only path and posts code plus rows to the separate `sandbox` container, which runs each job in a fresh process and returns only the answer. The model gets exact numbers instead of doing sums in its head.
+  - The sandbox has **no database credentials, no published port and no internet**: it sits only on the internal `sandbox_net` network with the backend.
+  - The container is locked down: read-only filesystem, non-root user, all Linux capabilities dropped, `no-new-privileges`, 1 GB memory, 1 CPU, 64 processes.
+  - Each job gets 10 s, 512 MB and no file writes; only pandas, numpy and a few standard modules (math, statistics, datetime, ...) can be imported, and file/network helpers such as `read_csv` and `to_csv` are refused.
+  - It starts with `docker compose up` and needs no setup. Without Docker (e.g. the Windows installer) `SANDBOX_URL` is empty and the tool is simply not offered. To run it by hand on Linux/macOS: `cd sandbox && pip install -r requirements.txt && python server.py`, then set `SANDBOX_URL=http://localhost:8000` in `backend/.env`. Its tests: `cd sandbox && pytest`.
 - **Privacy:** questions and the report figures needed to answer them are sent to OpenAI. SDK tracing to the OpenAI dashboard is turned off. Chats are not stored by the app; a conversation lasts until the browser tab is closed or *New chat* is pressed.
 
 ### AI agents that suggest, you approve ("AI Approvals", admin, manager, storekeeper)
@@ -184,6 +189,9 @@ The tests cover the full dine-in flow (KOTs, partial and full voids, discounts, 
 | `CORS_ORIGINS` | `http://localhost:3111` | Only needed if the API is called cross-origin |
 | `OPENAI_API_KEY` | *(empty = off)* | Turns on the AI Business Analyst and the AI approval agents |
 | `ANALYST_MODEL` | `gpt-5-mini` | OpenAI model the analyst and agents use |
+| `SANDBOX_URL` | *(empty = off; `http://sandbox:8000` in Docker)* | Calculation sandbox the analyst sends pandas code to |
+| `SANDBOX_TOKEN` | *(empty)* | Optional shared secret between backend and sandbox (set the same value for both) |
+| `SANDBOX_TIMEOUT_SECONDS` | `20` | How long the backend waits for the sandbox |
 
 ## Project layout
 ```
@@ -198,10 +206,12 @@ backend/
     analyst.py       AI Business Analyst agent (OpenAI Agents SDK, read-only report tools)
     proposals.py     AI suggestions waiting for approval: reorder and price change, approve/reject, audit trail
     approval_agents.py  Inventory and Pricing agents (read-only tools + one tool that saves a suggestion)
+    sandbox_client.py  calls the calculation sandbox for the analyst's run_calculation tool
     routers/         auth, settings, menu, tables, customers, orders (+KDS),
                      inventory, purchase_orders, shifts, expenses, reports (+dashboard), analyst, proposals
     seed.py          admin/settings + demo data
   tests/             pytest API tests
+sandbox/             calculation sandbox for Ask AI: server.py (HTTP), runner.py (one locked job), tests/
 frontend/
   src/app/(app)/     authenticated screens (POS, tables, kitchen, inventory, reports, …)
   src/app/print/     printable receipt, KOT and shift report (80 mm thermal layout), A4 purchase order

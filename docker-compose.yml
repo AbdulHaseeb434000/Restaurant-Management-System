@@ -22,13 +22,48 @@ services:
       ADMIN_PASSWORD: ${ADMIN_PASSWORD:-admin123}
       OPENAI_API_KEY: ${OPENAI_API_KEY:-}
       ANALYST_MODEL: ${ANALYST_MODEL:-gpt-5-mini}
+      SANDBOX_URL: http://sandbox:8000
+      SANDBOX_TOKEN: ${SANDBOX_TOKEN:-}
     depends_on:
       db:
         condition: service_healthy
+      sandbox:
+        condition: service_started
     volumes:
       - backups:/app/backups
     ports:
       - "8111:8111"
+    networks:
+      - default
+      - sandbox_net
+
+  # Calculation sandbox for Ask AI: runs the analyst's pandas code on report rows the backend sends.
+  # It has no database credentials, no published port and sits only on an internal network, so it
+  # can't reach the database, the internet or anything but the backend that calls it.
+  sandbox:
+    build: ./sandbox
+    environment:
+      SANDBOX_TOKEN: ${SANDBOX_TOKEN:-}
+      SANDBOX_TIMEOUT_SECONDS: "10"
+      SANDBOX_MEMORY_MB: "512"
+      SANDBOX_MAX_JOBS: "2"
+    networks:
+      - sandbox_net
+    read_only: true
+    tmpfs:
+      - /tmp:size=16m,mode=1777,noexec,nosuid,nodev
+    user: "10001:10001"
+    cap_drop:
+      - ALL
+    security_opt:
+      - no-new-privileges:true
+    mem_limit: 1g
+    memswap_limit: 1g
+    cpus: 1.0
+    pids_limit: 64
+    ulimits:
+      nofile: { soft: 256, hard: 256 }
+    restart: unless-stopped
 
   frontend:
     build:
@@ -39,6 +74,12 @@ services:
       - backend
     ports:
       - "3111:3111"
+
+networks:
+  default:
+  # internal: true means no route out to the internet; only containers on it can talk to each other
+  sandbox_net:
+    internal: true
 
 volumes:
   pgdata:

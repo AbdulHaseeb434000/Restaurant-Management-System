@@ -7,6 +7,8 @@ rolled back, so the agent cannot change data even if a report or the model misbe
     list_reports()                          -> the reports this user may run (same rules as the Reports screen)
     run_report(report_key, date_from, ...)  -> one report's columns, rows (capped) and totals
     get_dashboard()                         -> today's live snapshot (sales, open orders, low stock, ...)
+    run_calculation(code, tables)           -> pandas code over full report rows, run in the locked
+                                               calculation sandbox (only when SANDBOX_URL is set)
 
 The OpenAI key comes from OPENAI_API_KEY in backend/.env. Tracing to the OpenAI dashboard is off, so
 business data only leaves the server as part of the model request itself.
@@ -26,6 +28,7 @@ from agents import Agent, RunConfig, RunContextWrapper, Runner, function_tool
 from agents.models.default_models import get_default_model_settings
 from agents.models.interface import Model
 from fastapi import HTTPException
+from pydantic import BaseModel, Field
 from sqlalchemy import text
 from sqlalchemy.orm import Session
 
@@ -33,6 +36,7 @@ from .config import settings
 from .database import SessionLocal
 from .models import User
 from .routers.reports import REPORTS, can_run, dashboard_data, execute_report
+from .sandbox_client import run_in_sandbox, sandbox_enabled
 from .utils import get_app_settings, today
 
 # Roles that may use the analyst. Admin always passes. Kept to owners/managers because the reports
@@ -43,6 +47,8 @@ MAX_ROWS_TO_MODEL = 50  # rows of one report handed to the model; totals always 
 MAX_RANGE_DAYS = 400  # longest date range one tool call may ask for
 MAX_TURNS = 8  # model <-> tool round trips per question
 STATEMENT_TIMEOUT_MS = 15000
+MAX_CALC_TABLES = 5  # reports one calculation may combine
+MAX_CALC_ROWS = 5000  # rows of one report sent to the sandbox (all of them, not the 50 the model sees)
 
 
 def analyst_allowed(user: User) -> bool:
@@ -115,7 +121,8 @@ def list_reports_data(ctx: AnalystContext) -> list[dict]:
     ]
 
 
-def run_report_data(ctx: AnalystContext, report_key: str, date_from: str | None = None, date_to: str | None = None) -> dict:
+def load_report(ctx: AnalystContext, report_key: str, date_from: str | None = None, date_to: str | None = None) -> dict:
+    """One report with every row, after the same permission and date checks; {"error": ...} if refused."""
     rep = REPORTS.get(report_key)
     if rep is None:
         return {"error": f"Unknown report {report_key!r}. Call list_reports to see the valid keys."}
@@ -133,7 +140,16 @@ def run_report_data(ctx: AnalystContext, report_key: str, date_from: str | None 
             result = execute_report(db, rep, d_from, d_to)
     except HTTPException as exc:  # e.g. date_from after date_to
         return {"error": str(exc.detail)}
+    source = {"key": result["key"], "title": result["title"], "date_from": result["date_from"], "date_to": result["date_to"]}
+    if source not in ctx.sources:
+        ctx.sources.append(source)
+    return result
 
+
+def run_report_data(ctx: AnalystContext, report_key: str, date_from: str | None = None, date_to: str | None = None) -> dict:
+    result = load_report(ctx, report_key, date_from, date_to)
+    if "error" in result:
+        return result
     rows = result.get("rows") or []
     out = {
         "key": result["key"],
@@ -147,9 +163,54 @@ def run_report_data(ctx: AnalystContext, report_key: str, date_from: str | None 
     }
     if len(rows) > MAX_ROWS_TO_MODEL:
         out["note"] = f"Only the first {MAX_ROWS_TO_MODEL} of {len(rows)} rows are shown; totals cover all rows."
-    source = {"key": out["key"], "title": out["title"], "date_from": out["date_from"], "date_to": out["date_to"]}
-    if source not in ctx.sources:
-        ctx.sources.append(source)
+    return out
+
+
+class CalcTable(BaseModel):
+    """One report to load as a pandas DataFrame for run_calculation."""
+
+    name: str = Field(description="Variable name for this table in the code, e.g. sales or this_week.")
+    report_key: str = Field(description="Report key from list_reports, e.g. daily-sales.")
+    date_from: str | None = Field(description="First day as YYYY-MM-DD, or null for the report's default.")
+    date_to: str | None = Field(description="Last day as YYYY-MM-DD, or null for today.")
+
+
+async def run_calculation_data(ctx: AnalystContext, code: str, tables: list[CalcTable]) -> dict:
+    """Load the named reports (read-only, every row) and run `code` over them in the sandbox."""
+    if not sandbox_enabled():
+        return {"error": "The calculation sandbox is switched off on this server."}
+    if not tables:
+        return {"error": "Give at least one table: a name plus the report_key and dates to load."}
+    if len(tables) > MAX_CALC_TABLES:
+        return {"error": f"Use at most {MAX_CALC_TABLES} tables in one calculation."}
+    payload: dict[str, dict] = {}
+    inputs: list[dict] = []
+    for t in tables:
+        name = t.name.strip()
+        if not name.isidentifier() or name.startswith("_") or name in payload:
+            return {"error": f"Table name {t.name!r} must be a unique Python name like sales or last_week."}
+        result = await asyncio.to_thread(load_report, ctx, t.report_key, t.date_from, t.date_to)
+        if "error" in result:
+            return {"error": f"Table {name}: {result['error']}"}
+        rows = result.get("rows") or []
+        if len(rows) > MAX_CALC_ROWS:
+            return {"error": f"Table {name} has {len(rows)} rows; use a shorter date range (at most {MAX_CALC_ROWS} rows)."}
+        payload[name] = {
+            "columns": [{"key": c["key"], "type": c.get("type", "text")} for c in result.get("columns", [])],
+            "rows": rows,
+        }
+        inputs.append({"name": name, "report": result["key"], "date_from": result["date_from"],
+                       "date_to": result["date_to"], "rows": len(rows)})
+    reply = await run_in_sandbox(code, payload)
+    if not reply.get("ok"):
+        return {"error": reply.get("error") or "The calculation failed.", "stdout": reply.get("stdout") or "", "inputs": inputs}
+    res = dict(reply.get("result") or {})
+    if res.get("type") == "table" and len(res.get("rows") or []) > MAX_ROWS_TO_MODEL:
+        res["rows"] = res["rows"][:MAX_ROWS_TO_MODEL]
+        res["note"] = f"Only the first {MAX_ROWS_TO_MODEL} of {res.get('row_count')} result rows are shown."
+    out = {"result": res, "inputs": inputs}
+    if reply.get("stdout"):
+        out["stdout"] = reply["stdout"][:2000]
     return out
 
 
@@ -194,6 +255,24 @@ async def get_dashboard(wrapper: RunContextWrapper[AnalystContext]) -> str:
     return _dump(await asyncio.to_thread(dashboard_snapshot, wrapper.context))
 
 
+@function_tool
+async def run_calculation(wrapper: RunContextWrapper[AnalystContext], code: str, tables: list[CalcTable]) -> str:
+    """Do exact arithmetic over full report rows with pandas, in a locked sandbox with no database or internet.
+
+    Each table is loaded from a report with every row (not just the rows run_report showed) and is a
+    pandas DataFrame named after `name`; its columns are the report's column keys, with money and number
+    columns as numbers and date columns as datetimes. `pd`, `np` and `math` are ready to use.
+    The code must put its answer in a variable named `result` (a DataFrame, Series, number or dict).
+    Imports are limited to pandas, numpy, math, statistics, datetime, decimal, fractions, json, re,
+    collections, itertools, functools and calendar; no files, no network, no names starting with "_".
+
+    Args:
+        code: Python code, e.g. "result = sales.groupby(sales['date'].dt.day_name())['total'].mean().round(2)".
+        tables: The reports to load, each with a name, report_key, date_from and date_to.
+    """
+    return _dump(await run_calculation_data(wrapper.context, code, tables))
+
+
 def _instructions(restaurant: str, currency: str) -> str:
     t = today()
     return f"""You are the Business Analyst for {restaurant}, a restaurant. You answer the owner's and managers'
@@ -219,7 +298,17 @@ How to answer:
 - Use short bullet lists or a small markdown table when comparing items or periods. Keep it brief.
 - Format money with the currency and thousands separators, e.g. {currency} 12,500.
 - Say which period your numbers cover. If a result says rows were cut off, say the list is partial.
-- When useful, end with one practical suggestion based on the numbers (e.g. an item to promote or restock)."""
+- When useful, end with one practical suggestion based on the numbers (e.g. an item to promote or restock).{_CALC_INSTRUCTIONS if sandbox_enabled() else ""}"""
+
+
+_CALC_INSTRUCTIONS = """
+
+Calculations:
+- For any arithmetic across rows or reports (sums over a subset, averages, growth %, ranking, per-weekday
+  or per-hour figures, comparing two periods), use run_calculation instead of working it out yourself.
+  It loads every row of the reports you name, even when run_report only showed the first rows.
+- Check the column keys with run_report first if you are not sure of them.
+- If run_calculation returns an error, read it, fix the code and try once more; don't guess the figure."""
 
 
 def build_agent(model: Model | str, restaurant: str, currency: str) -> Agent[AnalystContext]:
@@ -228,7 +317,7 @@ def build_agent(model: Model | str, restaurant: str, currency: str) -> Agent[Ana
         instructions=_instructions(restaurant, currency),
         model=model,
         model_settings=get_default_model_settings(settings.analyst_model),
-        tools=[list_reports, run_report, get_dashboard],
+        tools=[list_reports, run_report, get_dashboard, *([run_calculation] if sandbox_enabled() else [])],
     )
 
 

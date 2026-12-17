@@ -1,0 +1,2 @@
+# The only package the calculation sandbox needs. The HTTP service itself uses the standard library.
+pandas>=2.2,<4
