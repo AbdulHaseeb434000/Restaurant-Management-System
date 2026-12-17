@@ -17,6 +17,7 @@ from sqlalchemy import Date, DateTime, Numeric, select, text
 from sqlalchemy.engine import Connection
 
 from . import models  # noqa: F401  (registers tables)
+from . import reservation_models  # noqa: F401  (registers reservation / waitlist tables)
 from .config import settings
 from .database import Base, engine
 

@@ -184,6 +184,11 @@ class TableOut(ORM):
     open_order_no: str | None = None
     open_order_total: Num | None = None
     open_since: datetime | None = None
+    # next booked reservation on this table that hasn't ended (late ones included)
+    next_reservation_id: int | None = None
+    next_reservation_at: datetime | None = None
+    next_reservation_name: str | None = None
+    next_reservation_party: int | None = None
 
 
 # --------------------------------------------------------------------------- customers

@@ -21,6 +21,7 @@ from .routers import (
     proposals,
     purchase_orders,
     reports,
+    reservations,
     shifts,
     staff,
     tables,
@@ -65,7 +66,7 @@ app.add_middleware(
     allow_headers=["*"],
 )
 
-for r in (auth, analyst, backup, settings_router, menu, tables, customers, orders, inventory, purchase_orders, proposals, shifts, staff, expenses, reports):
+for r in (auth, analyst, backup, settings_router, menu, tables, customers, orders, inventory, purchase_orders, proposals, shifts, staff, expenses, reports, reservations):
     app.include_router(r.router)
 
 
