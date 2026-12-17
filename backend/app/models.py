@@ -663,3 +663,51 @@ class Expense(TimestampMixin, Base):
     created_by_id: Mapped[int | None] = mapped_column(ForeignKey("users.id"), nullable=True)
 
     category: Mapped[ExpenseCategory] = relationship()
+
+
+# --------------------------------------------------------------------------- AI agent proposals
+
+class AgentProposal(TimestampMixin, Base):
+    """An action an AI agent suggests (e.g. a reorder or a price change). Nothing in the business data
+    changes until a person with the right role approves it; approval then runs the app's normal logic."""
+
+    __tablename__ = "agent_proposals"
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    proposal_no: Mapped[str] = mapped_column(String(30), unique=True)
+    kind: Mapped[str] = mapped_column(String(30), index=True)  # reorder | price_change
+    # pending | approved | rejected
+    status: Mapped[str] = mapped_column(String(20), default="pending", index=True)
+    agent: Mapped[str] = mapped_column(String(60), default="")  # which agent suggested it
+    title: Mapped[str] = mapped_column(String(200), default="")
+    reason: Mapped[str] = mapped_column(Text, default="")  # the agent's explanation, shown to the approver
+    payload: Mapped[str] = mapped_column(Text, default="{}")  # JSON: what would be done on approval
+    requested_by_id: Mapped[int | None] = mapped_column(ForeignKey("users.id"), nullable=True)  # who ran the agent
+    decided_by_id: Mapped[int | None] = mapped_column(ForeignKey("users.id"), nullable=True)
+    decided_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    decision_note: Mapped[str] = mapped_column(Text, default="")
+    # what approval created or changed, e.g. purchase_order / 12 / PO-000012
+    result_type: Mapped[str] = mapped_column(String(30), default="")
+    result_id: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    result_no: Mapped[str] = mapped_column(String(40), default="")
+
+    requested_by: Mapped[User | None] = relationship(foreign_keys=[requested_by_id])
+    decided_by: Mapped[User | None] = relationship(foreign_keys=[decided_by_id])
+    events: Mapped[list["AgentProposalEvent"]] = relationship(
+        back_populates="proposal", cascade="all, delete-orphan", order_by="AgentProposalEvent.id"
+    )
+
+
+class AgentProposalEvent(TimestampMixin, Base):
+    """Audit trail of a proposal: created, edited, approved, rejected, or an approval that failed."""
+
+    __tablename__ = "agent_proposal_events"
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    proposal_id: Mapped[int] = mapped_column(ForeignKey("agent_proposals.id", ondelete="CASCADE"), index=True)
+    user_id: Mapped[int | None] = mapped_column(ForeignKey("users.id"), nullable=True)
+    action: Mapped[str] = mapped_column(String(30))
+    detail: Mapped[str] = mapped_column(Text, default="")
+
+    proposal: Mapped[AgentProposal] = relationship(back_populates="events")
+    user: Mapped[User | None] = relationship()
