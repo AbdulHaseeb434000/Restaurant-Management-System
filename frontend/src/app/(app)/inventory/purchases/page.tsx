@@ -4,11 +4,11 @@ import { Ban, Eye, Plus, Wallet } from "lucide-react";
 import { useSearchParams } from "next/navigation";
 import { Suspense, useEffect, useState } from "react";
 import LineEditor, { EditableLine, validLines } from "@/components/LineEditor";
-import { Empty, ErrorBox, Field, Modal, PageHeader, PromptDialog, Spinner, StatusBadge, useToast } from "@/components/ui";
+import { Badge, Empty, ErrorBox, Field, Modal, PageHeader, PromptDialog, Spinner, StatusBadge, useToast } from "@/components/ui";
 import ExportButton from "@/components/ExportButton";
 import { api } from "@/lib/api";
 import { dateOnly, daysAgo, isoDate, money, qty } from "@/lib/format";
-import { purchasesSheets } from "@/lib/exports";
+import { FLAG_LABEL, purchasesSheets } from "@/lib/exports";
 import { useApi } from "@/lib/hooks";
 import type { InventoryItem, Purchase, Supplier } from "@/lib/types";
 
@@ -62,7 +62,7 @@ function Purchases() {
       <div className="card overflow-x-auto">
         {!data ? <Spinner /> : data.length === 0 ? <Empty message="No purchases in this period." /> : (
           <table className="table-base">
-            <thead><tr><th>GRN #</th><th>Date</th><th>Supplier</th><th>Invoice</th><th className="text-right">Lines</th><th className="text-right">Total</th><th className="text-right">Paid</th><th>Status</th><th /></tr></thead>
+            <thead><tr><th>GRN #</th><th>Date</th><th>Supplier</th><th>Invoice</th><th>PO #</th><th className="text-right">Lines</th><th className="text-right">Total</th><th className="text-right">Paid</th><th>Status</th><th /></tr></thead>
             <tbody>
               {data.map((p) => (
                 <tr key={p.id}>
@@ -70,6 +70,7 @@ function Purchases() {
                   <td>{dateOnly(p.purchase_date)}</td>
                   <td>{p.supplier_name}</td>
                   <td>{p.invoice_no || "-"}</td>
+                  <td>{p.purchase_order_no ?? "-"}{p.status === "received" && p.items.some((l) => l.flags.length) && <span className="ml-1"><Badge color="red">!</Badge></span>}</td>
                   <td className="text-right">{p.items.length}</td>
                   <td className="text-right">{money(p.total)}</td>
                   <td className={`text-right ${p.paid_amount < p.total ? "text-red-600" : ""}`}>{money(p.paid_amount)}</td>
@@ -110,12 +111,25 @@ function Purchases() {
               <div><span className="label">Invoice</span>{view.invoice_no || "-"}</div>
               <div><span className="label">Received by</span>{view.created_by_name ?? "-"}</div>
               <div><span className="label">Status</span><StatusBadge status={view.status} /></div>
+              {view.purchase_order_no && <div><span className="label">Purchase order</span>{view.purchase_order_no}</div>}
             </div>
             <table className="table-base">
-              <thead><tr><th>Item</th><th className="text-right">Qty</th><th className="text-right">Unit cost</th><th className="text-right">Amount</th></tr></thead>
+              <thead><tr><th>Item</th><th className="text-right">Qty</th><th className="text-right">Unit cost</th><th className="text-right">Amount</th>{view.purchase_order_id && <th>Against PO</th>}</tr></thead>
               <tbody>
                 {view.items.map((l) => (
-                  <tr key={l.id}><td>{l.item_name}</td><td className="text-right">{qty(l.quantity)} {l.unit_name}</td><td className="text-right">{money(l.unit_cost)}</td><td className="text-right">{money(l.line_total)}</td></tr>
+                  <tr key={l.id}>
+                    <td>{l.item_name}</td>
+                    <td className="text-right">{qty(l.quantity)} {l.unit_name}</td>
+                    <td className="text-right">{money(l.unit_cost)}</td>
+                    <td className="text-right">{money(l.line_total)}</td>
+                    {view.purchase_order_id && (
+                      <td className="text-xs">
+                        {l.expected_qty !== null && <div className="text-slate-500">Expected {qty(l.expected_qty)}</div>}
+                        {l.rejected_qty > 0 && <div className="text-red-600">Rejected {qty(l.rejected_qty)}{l.reject_reason ? ` - ${l.reject_reason}` : ""}</div>}
+                        <div className="flex flex-wrap gap-1">{l.flags.map((f) => <Badge key={f} color={f === "price_down" ? "green" : "red"}>{FLAG_LABEL[f] ?? f}</Badge>)}</div>
+                      </td>
+                    )}
+                  </tr>
                 ))}
               </tbody>
             </table>
@@ -141,7 +155,7 @@ function Purchases() {
       <PromptDialog
         open={!!cancelling}
         title={`Cancel ${cancelling?.purchase_no ?? ""}`}
-        message="Stock received on this purchase will be removed from the store. This fails if the stock was already issued."
+        message={`Stock received on this purchase will be removed from the store. This fails if the stock was already issued.${cancelling?.purchase_order_no ? ` The quantities go back to open on ${cancelling.purchase_order_no}.` : ""}`}
         requireText danger confirmText="Cancel purchase"
         onClose={() => setCancelling(null)}
         onConfirm={async (reason) => {
@@ -196,7 +210,7 @@ function NewPurchase({ open, suppliers, items, onClose, onSaved }: { open: boole
   };
 
   return (
-    <Modal open={open} onClose={onClose} title="New purchase / goods received" size="xl" footer={<><button className="btn-secondary" onClick={onClose}>Cancel</button><button className="btn-primary" disabled={busy} onClick={save}>Save & receive stock</button></>}>
+    <Modal open={open} onClose={onClose} title="New direct purchase (no PO) / goods received" size="xl" footer={<><button className="btn-secondary" onClick={onClose}>Cancel</button><button className="btn-primary" disabled={busy} onClick={save}>Save & receive stock</button></>}>
       <div className="mb-4 grid gap-3 sm:grid-cols-4">
         <Field label="Supplier">
           <select className="input" value={supplierId} onChange={(e) => setSupplierId(e.target.value ? Number(e.target.value) : "")}>

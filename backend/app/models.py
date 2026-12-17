@@ -269,6 +269,53 @@ class Supplier(TimestampMixin, Base):
     is_active: Mapped[bool] = mapped_column(Boolean, default=True)
 
 
+class PurchaseOrder(TimestampMixin, Base):
+    """Order placed with a supplier. Receiving goods against it creates Purchase (GRN) records."""
+
+    __tablename__ = "purchase_orders"
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    po_no: Mapped[str] = mapped_column(String(30), unique=True)
+    supplier_id: Mapped[int] = mapped_column(ForeignKey("suppliers.id"), index=True)
+    order_date: Mapped[date] = mapped_column(Date, index=True)
+    expected_date: Mapped[date | None] = mapped_column(Date, nullable=True)
+    # draft | approved | sent | partially_received | received | closed | cancelled
+    status: Mapped[str] = mapped_column(String(20), default="draft", index=True)
+    # manual | reorder | agent  (who/what raised it)
+    source: Mapped[str] = mapped_column(String(20), default="manual")
+    notes: Mapped[str] = mapped_column(Text, default="")
+    total: Mapped[Decimal] = mapped_column(Money, default=0)  # ordered value at PO prices
+    created_by_id: Mapped[int | None] = mapped_column(ForeignKey("users.id"), nullable=True)
+    approved_by_id: Mapped[int | None] = mapped_column(ForeignKey("users.id"), nullable=True)
+    approved_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    sent_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    closed_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+
+    supplier: Mapped[Supplier] = relationship()
+    created_by: Mapped[User | None] = relationship(foreign_keys=[created_by_id])
+    approved_by: Mapped[User | None] = relationship(foreign_keys=[approved_by_id])
+    items: Mapped[list["PurchaseOrderItem"]] = relationship(
+        back_populates="purchase_order", cascade="all, delete-orphan", order_by="PurchaseOrderItem.id"
+    )
+    receipts: Mapped[list["Purchase"]] = relationship(back_populates="purchase_order", order_by="Purchase.id")
+
+
+class PurchaseOrderItem(Base):
+    __tablename__ = "purchase_order_items"
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    purchase_order_id: Mapped[int] = mapped_column(ForeignKey("purchase_orders.id", ondelete="CASCADE"), index=True)
+    item_id: Mapped[int] = mapped_column(ForeignKey("inventory_items.id"), index=True)
+    quantity: Mapped[Decimal] = mapped_column(Qty)  # ordered
+    unit_cost: Mapped[Decimal] = mapped_column(Cost)  # agreed / expected price
+    line_total: Mapped[Decimal] = mapped_column(Money)
+    received_qty: Mapped[Decimal] = mapped_column(Qty, default=0)  # accepted into stock so far
+    rejected_qty: Mapped[Decimal] = mapped_column(Qty, default=0)  # delivered but refused (damaged etc.)
+
+    purchase_order: Mapped[PurchaseOrder] = relationship(back_populates="items")
+    item: Mapped[InventoryItem] = relationship()
+
+
 class Purchase(TimestampMixin, Base):
     """Goods received note: ingredients purchased into the store."""
 
@@ -285,9 +332,12 @@ class Purchase(TimestampMixin, Base):
     # received | cancelled
     status: Mapped[str] = mapped_column(String(20), default="received")
     created_by_id: Mapped[int | None] = mapped_column(ForeignKey("users.id"), nullable=True)
+    # set when the goods were received against a purchase order; NULL for direct purchases
+    purchase_order_id: Mapped[int | None] = mapped_column(ForeignKey("purchase_orders.id"), nullable=True, index=True)
 
     supplier: Mapped[Supplier] = relationship()
     created_by: Mapped[User | None] = relationship()
+    purchase_order: Mapped[PurchaseOrder | None] = relationship(back_populates="receipts")
     items: Mapped[list["PurchaseItem"]] = relationship(
         back_populates="purchase", cascade="all, delete-orphan", order_by="PurchaseItem.id"
     )
@@ -299,12 +349,18 @@ class PurchaseItem(Base):
     id: Mapped[int] = mapped_column(primary_key=True)
     purchase_id: Mapped[int] = mapped_column(ForeignKey("purchases.id", ondelete="CASCADE"), index=True)
     item_id: Mapped[int] = mapped_column(ForeignKey("inventory_items.id"))
-    quantity: Mapped[Decimal] = mapped_column(Qty)
+    quantity: Mapped[Decimal] = mapped_column(Qty)  # accepted into stock
     unit_cost: Mapped[Decimal] = mapped_column(Cost)
     line_total: Mapped[Decimal] = mapped_column(Money)
+    # receiving against a PO line
+    po_item_id: Mapped[int | None] = mapped_column(ForeignKey("purchase_order_items.id"), nullable=True, index=True)
+    expected_qty: Mapped[Decimal | None] = mapped_column(Qty, nullable=True)  # still open on the PO at receipt
+    rejected_qty: Mapped[Decimal] = mapped_column(Qty, default=0, server_default="0")
+    reject_reason: Mapped[str] = mapped_column(String(255), default="", server_default="")
 
     purchase: Mapped[Purchase] = relationship(back_populates="items")
     item: Mapped[InventoryItem] = relationship()
+    po_item: Mapped[PurchaseOrderItem | None] = relationship()
 
 
 class StockIssue(TimestampMixin, Base):
