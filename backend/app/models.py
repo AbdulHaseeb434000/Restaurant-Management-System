@@ -11,8 +11,11 @@ from sqlalchemy import (
     String,
     Text,
     UniqueConstraint,
+    Index,
     false,
     func,
+    text,
+    true,
 )
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
@@ -60,6 +63,13 @@ class AppSetting(Base):
     #   "recipe" - completing an order deducts each dish's recipe from recipe_stock_location
     inventory_mode: Mapped[str] = mapped_column(String(20), default="issue", server_default="issue")
     recipe_stock_location: Mapped[str] = mapped_column(String(20), default="kitchen", server_default="kitchen")
+    # Cash shifts (till sessions)
+    #   require_open_shift - payments can only be taken by a user with an open shift
+    #   blind_close        - cashiers count the drawer without seeing the expected amount
+    #   shift_variance_tolerance - a bigger over/short needs a note and is flagged for review
+    require_open_shift: Mapped[bool] = mapped_column(Boolean, default=False, server_default=false())
+    blind_close: Mapped[bool] = mapped_column(Boolean, default=True, server_default=true())
+    shift_variance_tolerance: Mapped[Decimal] = mapped_column(Money, default=0, server_default="0")
 
 
 # --------------------------------------------------------------------------- menu
@@ -215,8 +225,91 @@ class Payment(TimestampMixin, Base):
     amount: Mapped[Decimal] = mapped_column(Money)
     reference: Mapped[str] = mapped_column(String(80), default="")
     received_by_id: Mapped[int | None] = mapped_column(ForeignKey("users.id"), nullable=True)
+    # the cash shift (till session) the money was taken in; NULL when no shift was open
+    shift_id: Mapped[int | None] = mapped_column(ForeignKey("cash_shifts.id"), nullable=True, index=True)
 
     order: Mapped[Order] = relationship(back_populates="payments")
+
+
+# --------------------------------------------------------------------------- cash shifts
+
+class CashShift(TimestampMixin, Base):
+    """A cashier's till session: opened with a float, closed with a cash count.
+
+    While open, the figures are worked out live from payments and cash movements. At close
+    they are frozen into the columns below so later edits (a reopened order, a removed
+    payment) cannot change a closed shift's report.
+    """
+
+    __tablename__ = "cash_shifts"
+    __table_args__ = (
+        # one open shift per user
+        Index("uq_cash_shift_open_user", "user_id", unique=True, postgresql_where=text("status = 'open'")),
+    )
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    shift_no: Mapped[str] = mapped_column(String(30), unique=True)
+    user_id: Mapped[int] = mapped_column(ForeignKey("users.id"), index=True)  # cashier who owns the till
+    # open | closed | reviewed
+    status: Mapped[str] = mapped_column(String(20), default="open", index=True)
+    opening_float: Mapped[Decimal] = mapped_column(Money, default=0)
+    opening_notes: Mapped[str] = mapped_column(Text, default="")
+    opened_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now(), index=True)
+
+    closed_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    closed_by_id: Mapped[int | None] = mapped_column(ForeignKey("users.id"), nullable=True)
+    counted_cash: Mapped[Decimal | None] = mapped_column(Money, nullable=True)
+    denominations: Mapped[str] = mapped_column(Text, default="")  # JSON list of {value, count}; optional
+    closing_notes: Mapped[str] = mapped_column(Text, default="")
+
+    # frozen at close
+    expected_cash: Mapped[Decimal | None] = mapped_column(Money, nullable=True)
+    variance: Mapped[Decimal | None] = mapped_column(Money, nullable=True)  # counted - expected (+ over, - short)
+    over_tolerance: Mapped[bool] = mapped_column(Boolean, default=False)
+    cash_sales: Mapped[Decimal] = mapped_column(Money, default=0)
+    card_sales: Mapped[Decimal] = mapped_column(Money, default=0)
+    online_sales: Mapped[Decimal] = mapped_column(Money, default=0)
+    pay_ins: Mapped[Decimal] = mapped_column(Money, default=0)
+    pay_outs: Mapped[Decimal] = mapped_column(Money, default=0)
+    drops: Mapped[Decimal] = mapped_column(Money, default=0)
+    cash_refunds: Mapped[Decimal] = mapped_column(Money, default=0)
+    payment_count: Mapped[int] = mapped_column(Integer, default=0)
+    order_count: Mapped[int] = mapped_column(Integer, default=0)
+    discount_total: Mapped[Decimal] = mapped_column(Money, default=0)
+    void_count: Mapped[int] = mapped_column(Integer, default=0)
+    void_value: Mapped[Decimal] = mapped_column(Money, default=0)
+
+    reviewed_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    reviewed_by_id: Mapped[int | None] = mapped_column(ForeignKey("users.id"), nullable=True)
+    review_notes: Mapped[str] = mapped_column(Text, default="")
+
+    user: Mapped[User] = relationship(foreign_keys=[user_id])
+    closed_by: Mapped[User | None] = relationship(foreign_keys=[closed_by_id])
+    reviewed_by: Mapped[User | None] = relationship(foreign_keys=[reviewed_by_id])
+    movements: Mapped[list["CashMovement"]] = relationship(
+        back_populates="shift", cascade="all, delete-orphan", order_by="CashMovement.id"
+    )
+
+
+class CashMovement(TimestampMixin, Base):
+    """Cash put into or taken out of a till during a shift, other than sales payments."""
+
+    __tablename__ = "cash_movements"
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    shift_id: Mapped[int] = mapped_column(ForeignKey("cash_shifts.id", ondelete="CASCADE"), index=True)
+    # pay_in (cash added, e.g. change from the safe) | pay_out (paid from the till, e.g. a delivery)
+    # drop (cash moved to the safe / bank) | refund (cash given back for a payment of a closed shift)
+    movement_type: Mapped[str] = mapped_column(String(20))
+    amount: Mapped[Decimal] = mapped_column(Money)  # always positive; the type gives the direction
+    reason: Mapped[str] = mapped_column(String(255), default="")
+    order_id: Mapped[int | None] = mapped_column(ForeignKey("orders.id", ondelete="SET NULL"), nullable=True)
+    ref_no: Mapped[str] = mapped_column(String(40), default="")
+    expense_id: Mapped[int | None] = mapped_column(ForeignKey("expenses.id", ondelete="SET NULL"), nullable=True)
+    created_by_id: Mapped[int | None] = mapped_column(ForeignKey("users.id"), nullable=True)
+
+    shift: Mapped[CashShift] = relationship(back_populates="movements")
+    created_by: Mapped[User | None] = relationship()
 
 
 # --------------------------------------------------------------------------- inventory

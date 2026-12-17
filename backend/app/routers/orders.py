@@ -5,6 +5,7 @@ from fastapi import APIRouter, Depends, HTTPException
 from sqlalchemy import func, or_, select
 from sqlalchemy.orm import Session, joinedload, selectinload
 
+from .. import shifts
 from ..database import get_db
 from ..models import Customer, DiningTable, MenuItem, Order, OrderItem, Payment, User
 from ..schemas import (
@@ -459,21 +460,25 @@ def add_payment(
         raise HTTPException(status_code=400, detail="Order is already fully paid")
     if data.amount > due:
         raise HTTPException(status_code=400, detail=f"Payment exceeds balance due ({due})")
+    shift = shifts.shift_for_payment(db, user, get_app_settings(db))
     order.payments.append(
-        Payment(method=data.method, amount=q2(data.amount), reference=data.reference, received_by_id=user.id)
+        Payment(method=data.method, amount=q2(data.amount), reference=data.reference, received_by_id=user.id,
+                shift_id=shift.id if shift else None)
     )
     return _finish(db, order)
 
 
 @router.delete("/orders/{order_id}/payments/{payment_id}", response_model=OrderOut)
 def remove_payment(
-    order_id: int, payment_id: int, db: Session = Depends(get_db), _: User = Depends(require_roles(*CASHIERS))
+    order_id: int, payment_id: int, db: Session = Depends(get_db), user: User = Depends(require_roles(*CASHIERS))
 ):
     order = _load_order(db, order_id, lock=True)
     _editable(order)
     p = next((p for p in order.payments if p.id == payment_id), None)
     if not p:
         raise HTTPException(status_code=404, detail="Payment not found")
+    # cash from a shift that is already closed is handed back from the remover's own drawer
+    shifts.on_payment_removed(db, p, order, user)
     order.payments.remove(p)
     return _finish(db, order)
 
@@ -512,9 +517,11 @@ def complete_order(
         total_new = sum((p.amount for p in data.payments), Decimal(0))
         if total_new > balance_due(order):
             raise HTTPException(status_code=400, detail=f"Payments exceed balance due ({balance_due(order)})")
+        shift = shifts.shift_for_payment(db, user, get_app_settings(db))
         for p in data.payments:
             order.payments.append(
-                Payment(method=p.method, amount=q2(p.amount), reference=p.reference, received_by_id=user.id)
+                Payment(method=p.method, amount=q2(p.amount), reference=p.reference, received_by_id=user.id,
+                        shift_id=shift.id if shift else None)
             )
     _complete(db, order, user.id)
     return _finish(db, order)

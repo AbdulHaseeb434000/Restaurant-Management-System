@@ -4,7 +4,7 @@ import clsx from "clsx";
 import { BookOpenCheck, PackageMinus, Save } from "lucide-react";
 import Link from "next/link";
 import { useEffect, useState } from "react";
-import { AsyncButton, Field, PageHeader, Spinner, useToast } from "@/components/ui";
+import { AsyncButton, Field, PageHeader, Spinner, Toggle, useToast } from "@/components/ui";
 import { api } from "@/lib/api";
 import { useAuth } from "@/lib/auth";
 import type { AppSettings } from "@/lib/types";
@@ -28,6 +28,7 @@ export default function SettingsPage() {
         tax_rate: Number(form.tax_rate) || 0,
         service_charge_rate: Number(form.service_charge_rate) || 0,
         default_delivery_fee: Number(form.default_delivery_fee) || 0,
+        shift_variance_tolerance: Number(form.shift_variance_tolerance) || 0,
       });
       await refreshSettings();
       toast("Settings saved");
@@ -124,6 +125,30 @@ export default function SettingsPage() {
             </p>
           </div>
         )}
+      </div>
+      <div className="card mt-6 p-5">
+        <h3 className="font-semibold">Cash shifts</h3>
+        <p className="mb-4 text-sm text-slate-500">
+          Cashiers open a shift with the cash float and close it by counting the drawer on the{" "}
+          <Link href="/shifts" className="text-brand-700 underline">Cash Shifts</Link> page. Save settings to apply.
+        </p>
+        <div className="grid gap-4 sm:grid-cols-2">
+          <div className="space-y-3">
+            <Toggle
+              checked={form.require_open_shift}
+              onChange={(v) => setForm({ ...form, require_open_shift: v })}
+              label="Require an open shift to take payments"
+            />
+            <Toggle
+              checked={form.blind_close}
+              onChange={(v) => setForm({ ...form, blind_close: v })}
+              label="Blind close (cashiers count without seeing the expected cash)"
+            />
+          </div>
+          <Field label="Allowed over / short before a note is required">
+            <input className="input" type="number" min={0} step="0.01" value={form.shift_variance_tolerance} onChange={(e) => set("shift_variance_tolerance", e.target.value)} />
+          </Field>
+        </div>
       </div>
       <div className="card mt-6 grid gap-4 p-5 sm:grid-cols-3">
         <h3 className="font-semibold sm:col-span-3">Change my password</h3>

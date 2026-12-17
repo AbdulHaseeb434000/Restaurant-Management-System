@@ -17,6 +17,7 @@ A restaurant management app for dine-in, take-away and delivery. It covers a POS
 | **Kitchen Display (KDS)** | Auto-refreshing ticket board, one card per KOT. Cards are colour-coded by age (10 / 20 min), item notes are highlighted, and you can move single items or whole tickets through Start → Ready → Served. Optional **chime** on new tickets, a fullscreen mode, and a **Sold out** list so the kitchen can stop the POS selling a dish. |
 | **Deliveries** | Board with three columns: Pending → Out for delivery (rider assignment) → Delivered today. |
 | **Customers** | Directory with order count and lifetime spend. Customers are created automatically from delivery and take-away phone numbers. |
+| **Cash Shifts** | Each cashier opens a till session with the cash float. Every payment they take is counted in that shift. Pay-ins, pay-outs (optionally filed as a cash expense) and drops to the safe are recorded with a reason. At close the cashier counts the drawer by notes and coins (blind by default: the expected amount is shown only after the count), the app works out over / short, and a manager reviews and signs off. X report (open shift) and Z closing report print on 80 mm paper. Settings: require an open shift to take payments, blind close on/off, allowed over / short before a note is required. |
 
 ### Back office
 | Module | What it does |
@@ -36,10 +37,10 @@ A restaurant management app for dine-in, take-away and delivery. It covers a POS
 | **Users & roles** | admin, manager, cashier, waiter, kitchen, storekeeper. Every API endpoint and every screen is role-checked. |
 | **Settings** | Restaurant name, address and phone for receipts, currency, tax %, dine-in service charge %, default delivery fee and receipt footer. |
 
-### Reports (25)
+### Reports (26)
 Each report runs for any date range and has a chart, totals, CSV export and print.
 
-**Sales:** Day-End (Z) Summary (cashiers can run it too; it shows collections by method and expected cash in the drawer) · Daily Sales Summary · Sales by Order Type · Item-wise Sales · Category-wise Sales · Hourly Sales (peak hours) · Day-of-Week Sales · Payment Method Summary · Discount Report · Cancelled Orders & Voided Items · Table Performance (covers, avg/cover, seating time) · Staff Sales Performance · Top Customers · Delivery Report (per rider) · Non-Selling Menu Items
+**Sales:** Day-End (Z) Summary (cashiers can run it too; it shows collections by method and expected cash in the drawer) · Daily Sales Summary · Sales by Order Type · Item-wise Sales · Category-wise Sales · Hourly Sales (peak hours) · Day-of-Week Sales · Payment Method Summary · Discount Report · Cancelled Orders & Voided Items · Table Performance (covers, avg/cover, seating time) · Staff Sales Performance · Top Customers · Delivery Report (per rider) · Non-Selling Menu Items · Cash Shift Closings (float, sales by method, expected vs counted, over / short per shift)
 
 **Inventory:** Menu Costing & Profitability (recipe cost, margin, food cost % per dish) · Ingredient Usage Variance (expected use from recipes vs issued/deducted) · Purchases by Supplier · Item-wise Purchases (min/max/avg price) · Store-to-Kitchen Issues · Current Stock & Valuation · Low Stock / Reorder List (on order, suggested qty & cost) · Wastage & Adjustments
 
@@ -145,7 +146,7 @@ alembic upgrade head        # or just restart the backend
 createdb restaurant_test
 cd backend && pytest -q
 ```
-The tests cover the full dine-in flow (KOTs, partial and full voids, discounts, table transfer, split payment, reopen), delivery, cancellation, role permissions, purchase → issue → adjustment with weighted-average costing, purchase orders (approve, receive partly / fully, rejected and short lines, GRN cancel rollback, close, reorder suggestions), and a run of every report.
+The tests cover the full dine-in flow (KOTs, partial and full voids, discounts, table transfer, split payment, reopen), delivery, cancellation, role permissions, purchase → issue → adjustment with weighted-average costing, purchase orders (approve, receive partly / fully, rejected and short lines, GRN cancel rollback, close, reorder suggestions), cash shifts (open, pay-in/out, drop, blind close with a note-and-coin count, over / short, manager review, refunds after a shift closed, the require-a-shift setting), and a run of every report.
 
 ---
 
@@ -172,16 +173,17 @@ backend/
     schemas.py       Pydantic request/response models
     services.py      order totals, stock movements, weighted-average costing
     purchasing.py    purchase orders, goods received (GRN) and reorder suggestions
+    shifts.py        cash shifts: open, pay-in/out, drop, close with count, review
     routers/         auth, settings, menu, tables, customers, orders (+KDS),
-                     inventory, purchase_orders, expenses, reports (+dashboard)
+                     inventory, purchase_orders, shifts, expenses, reports (+dashboard)
     seed.py          admin/settings + demo data
   tests/             pytest API tests
 frontend/
   src/app/(app)/     authenticated screens (POS, tables, kitchen, inventory, reports, …)
-  src/app/print/     printable receipt and KOT (80 mm thermal layout), A4 purchase order
+  src/app/print/     printable receipt, KOT and shift report (80 mm thermal layout), A4 purchase order
   src/components/    app shell, modals, payment dialog, line editor
   src/lib/           API client, auth context, types, formatting
 ```
 
 ## Not included yet (next phases)
-- Shift / cash-drawer closing, multi-branch
+- Staff schedules and clock-in, multi-branch
