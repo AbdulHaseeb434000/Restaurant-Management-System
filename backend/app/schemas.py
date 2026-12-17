@@ -109,11 +109,59 @@ class MenuItemIn(BaseModel):
     available_dine_in: bool = True
     available_takeaway: bool = True
     available_delivery: bool = True
+    # modifier groups offered with this item, in order; None = leave unchanged
+    modifier_group_ids: list[int] | None = None
 
 
 class MenuItemOut(MenuItemIn, ORM):
     id: int
     category_name: str = ""
+    modifier_group_ids: list[int] = []  # type: ignore[assignment]
+
+
+# modifier groups (Size, Add-ons, Spice level...) offered with menu items
+
+class ModifierOptionIn(BaseModel):
+    id: int | None = None  # existing option to keep (its id stays the same), or None for a new one
+    name: str = Field(min_length=1, max_length=80)
+    price: NonNegNum = Decimal(0)  # up-charge per portion
+    inventory_item_id: int | None = None  # ingredient used per portion (recipe mode)
+    stock_qty: NonNegNum = Decimal(0)
+    is_default: bool = False
+    is_available: bool = True
+    sort_order: int = 0
+
+
+class ModifierGroupIn(BaseModel):
+    name: str = Field(min_length=1, max_length=80)
+    min_select: int = Field(default=0, ge=0, le=50)
+    max_select: int = Field(default=1, ge=0, le=50)  # 0 = no upper limit
+    sort_order: int = 0
+    is_active: bool = True
+    options: list[ModifierOptionIn] = []
+
+
+class ModifierOptionOut(ORM):
+    id: int
+    name: str
+    price: Num
+    inventory_item_id: int | None
+    inventory_item_name: str | None = None
+    stock_qty: Num
+    is_default: bool
+    is_available: bool
+    sort_order: int
+
+
+class ModifierGroupOut(ORM):
+    id: int
+    name: str
+    min_select: int
+    max_select: int
+    sort_order: int
+    is_active: bool
+    item_count: int = 0
+    options: list[ModifierOptionOut] = []
 
 
 class RecipeLineIn(BaseModel):
@@ -209,6 +257,7 @@ class OrderItemIn(BaseModel):
     menu_item_id: int
     quantity: int = Field(ge=1)
     notes: str = ""
+    modifier_option_ids: list[int] = []  # chosen modifier options (size, add-ons, spice level...)
 
 
 class OrderCreate(BaseModel):
@@ -282,6 +331,14 @@ class DeliveryStatusIn(BaseModel):
     rider_name: str | None = None
 
 
+class OrderItemModifierOut(ORM):
+    id: int
+    option_id: int | None
+    group_name: str
+    option_name: str
+    price: Num
+
+
 class OrderItemOut(ORM):
     id: int
     menu_item_id: int
@@ -296,6 +353,8 @@ class OrderItemOut(ORM):
     sent_at: datetime | None
     cancel_reason: str
     created_at: datetime
+    modifier_total: Num = Decimal(0)
+    modifiers: list[OrderItemModifierOut] = []
 
 
 class PaymentOut(ORM):

@@ -119,6 +119,55 @@ class MenuItem(TimestampMixin, Base):
     category: Mapped[MenuCategory] = relationship(back_populates="items")
 
 
+class ModifierGroup(TimestampMixin, Base):
+    """A set of choices offered with menu items, e.g. Size, Add-ons, Spice level."""
+
+    __tablename__ = "modifier_groups"
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    name: Mapped[str] = mapped_column(String(80), unique=True)
+    # how many options the guest must / may pick; max_select 0 = no upper limit
+    min_select: Mapped[int] = mapped_column(Integer, default=0)
+    max_select: Mapped[int] = mapped_column(Integer, default=1)
+    sort_order: Mapped[int] = mapped_column(Integer, default=0)
+    is_active: Mapped[bool] = mapped_column(Boolean, default=True)
+
+    options: Mapped[list["ModifierOption"]] = relationship(
+        back_populates="group", cascade="all, delete-orphan",
+        order_by=lambda: (ModifierOption.sort_order, ModifierOption.id),
+    )
+
+
+class ModifierOption(TimestampMixin, Base):
+    """One choice in a group, with its up-charge and (optionally) the ingredient it uses."""
+
+    __tablename__ = "modifier_options"
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    group_id: Mapped[int] = mapped_column(ForeignKey("modifier_groups.id", ondelete="CASCADE"), index=True)
+    name: Mapped[str] = mapped_column(String(80))
+    price: Mapped[Decimal] = mapped_column(Money, default=0)  # up-charge per portion
+    # recipe mode: ingredient taken out of stock per portion when this option is sold
+    inventory_item_id: Mapped[int | None] = mapped_column(ForeignKey("inventory_items.id"), nullable=True)
+    stock_qty: Mapped[Decimal] = mapped_column(Numeric(12, 4), default=0)
+    is_default: Mapped[bool] = mapped_column(Boolean, default=False)
+    is_available: Mapped[bool] = mapped_column(Boolean, default=True)
+    sort_order: Mapped[int] = mapped_column(Integer, default=0)
+
+    group: Mapped[ModifierGroup] = relationship(back_populates="options")
+    inventory_item: Mapped["InventoryItem | None"] = relationship()
+
+
+class MenuItemModifierGroup(Base):
+    """Which modifier groups a menu item offers, in display order."""
+
+    __tablename__ = "menu_item_modifier_groups"
+
+    menu_item_id: Mapped[int] = mapped_column(ForeignKey("menu_items.id", ondelete="CASCADE"), primary_key=True)
+    group_id: Mapped[int] = mapped_column(ForeignKey("modifier_groups.id", ondelete="CASCADE"), primary_key=True)
+    sort_order: Mapped[int] = mapped_column(Integer, default=0)
+
+
 # --------------------------------------------------------------------------- tables
 
 class DiningArea(TimestampMixin, Base):
@@ -224,9 +273,33 @@ class OrderItem(TimestampMixin, Base):
     cancel_reason: Mapped[str] = mapped_column(String(255), default="")
     # ingredient cost of this line, recorded when the recipe was deducted (recipe mode)
     cost_amount: Mapped[Decimal] = mapped_column(Money, default=0, server_default="0")
+    # sum of the chosen modifiers' up-charges for ONE portion (already included in unit_price)
+    modifier_total: Mapped[Decimal] = mapped_column(Money, default=0, server_default="0")
 
     order: Mapped[Order] = relationship(back_populates="items")
     menu_item: Mapped[MenuItem] = relationship()
+    modifiers: Mapped[list["OrderItemModifier"]] = relationship(
+        back_populates="order_item", cascade="all, delete-orphan", order_by="OrderItemModifier.id"
+    )
+
+
+class OrderItemModifier(Base):
+    """A modifier chosen on an order line. Names, price and stock use are copied at sale time."""
+
+    __tablename__ = "order_item_modifiers"
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    order_item_id: Mapped[int] = mapped_column(ForeignKey("order_items.id", ondelete="CASCADE"), index=True)
+    option_id: Mapped[int | None] = mapped_column(
+        ForeignKey("modifier_options.id", ondelete="SET NULL"), nullable=True, index=True
+    )
+    group_name: Mapped[str] = mapped_column(String(80))
+    option_name: Mapped[str] = mapped_column(String(80))
+    price: Mapped[Decimal] = mapped_column(Money, default=0)  # per portion
+    inventory_item_id: Mapped[int | None] = mapped_column(ForeignKey("inventory_items.id"), nullable=True)
+    stock_qty: Mapped[Decimal] = mapped_column(Numeric(12, 4), default=0)  # per portion
+
+    order_item: Mapped[OrderItem] = relationship(back_populates="modifiers")
 
 
 class Payment(TimestampMixin, Base):
