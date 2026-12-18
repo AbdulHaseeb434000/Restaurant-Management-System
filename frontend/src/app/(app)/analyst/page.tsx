@@ -105,9 +105,10 @@ export default function AnalystPage() {
         <div className="card mb-4 border-amber-300 bg-amber-50 p-4 text-sm text-amber-900">
           <div className="font-semibold">The AI Business Analyst is switched off</div>
           <p className="mt-1">
-            Add your OpenAI key to <code className="rounded bg-amber-100 px-1">backend/.env</code> as{" "}
-            <code className="rounded bg-amber-100 px-1">OPENAI_API_KEY=sk-...</code> and restart the backend. Optionally set{" "}
-            <code className="rounded bg-amber-100 px-1">ANALYST_MODEL</code> (now {status.data.model}).
+            Add your AI provider&apos;s API key to the server&apos;s <code className="rounded bg-amber-100 px-1">.env</code> file as{" "}
+            <code className="rounded bg-amber-100 px-1">OPENAI_API_KEY=...</code> and restart the backend. Optionally set{" "}
+            <code className="rounded bg-amber-100 px-1">ANALYST_MODEL</code> (now {status.data.model}), and <code className="rounded bg-amber-100 px-1">OPENAI_BASE_URL</code> for a
+            compatible provider such as DeepSeek.
           </p>
         </div>
       )}
@@ -188,7 +189,7 @@ export default function AnalystPage() {
             className="input min-h-[42px] flex-1 resize-none"
             rows={1}
             maxLength={2000}
-            placeholder={configured ? "Ask about sales, items, costs, stock, staff, cash shifts..." : "Add an OpenAI key to start"}
+            placeholder={configured ? "Ask about sales, items, costs, stock, staff, cash shifts..." : "Add an AI provider key to start"}
             value={input}
             disabled={!configured}
             onChange={(e) => setInput(e.target.value)}

@@ -60,7 +60,7 @@ Ask questions about the business in plain language, e.g. *"Was I profitable last
 
 - **Read-only by design.** The model never sees the database. It can only call three reading tools: *list reports*, *run a report* and *today's dashboard*, plus *run a calculation* when the sandbox is on (below). Each runs the same report code as the Reports screen inside a `READ ONLY` PostgreSQL transaction that is always rolled back, so nothing can be changed even by mistake.
 - **Same permissions as the Reports screen.** Only admins and managers see *Ask AI*; the analyst can only run reports the user may run.
-- **Setup:** add `OPENAI_API_KEY=sk-...` to `backend/.env` (optionally `ANALYST_MODEL`, default `gpt-5-mini`) and restart the backend. Without a key the screen says how to switch it on. With Docker, set `OPENAI_API_KEY` in your shell or a `.env` file next to `docker-compose.yml`.
+- **Setup:** add `OPENAI_API_KEY=sk-...` to `backend/.env` (optionally `ANALYST_MODEL`, default `gpt-5-mini`) and restart the backend. Without a key the screen says how to switch it on. With Docker, set `OPENAI_API_KEY` in your shell or a `.env` file next to `docker-compose.yml`. To use DeepSeek or another OpenAI-compatible provider instead, also set `OPENAI_BASE_URL` and `ANALYST_MODEL` (see Configuration).
 - **Calculation sandbox.** For arithmetic across rows (averages per weekday, growth %, ranking, comparing periods) the analyst writes a few lines of pandas and runs them with *run a calculation*. The backend loads every row of the reports it names through the same read-only path and posts code plus rows to the separate `sandbox` container, which runs each job in a fresh process and returns only the answer. The model gets exact numbers instead of doing sums in its head.
   - The sandbox has **no database credentials, no published port and no internet**: it sits only on the internal `sandbox_net` network with the backend.
   - The container is locked down: read-only filesystem, non-root user, all Linux capabilities dropped, `no-new-privileges`, 1 GB memory, 1 CPU, 64 processes.
@@ -192,6 +192,8 @@ The tests cover the full dine-in flow (KOTs, partial and full voids, discounts, 
 | `CORS_ORIGINS` | `http://localhost:3111` | Only needed if the API is called cross-origin |
 | `OPENAI_API_KEY` | *(empty = off)* | Turns on the AI Business Analyst and the AI approval agents |
 | `ANALYST_MODEL` | `gpt-5-mini` | OpenAI model the analyst and agents use |
+| `OPENAI_BASE_URL` | *(empty = OpenAI)* | Another OpenAI-compatible provider, e.g. `https://api.deepseek.com` (then put that provider's key in `OPENAI_API_KEY` and its model, e.g. `deepseek-chat`, in `ANALYST_MODEL`) |
+| `ANALYST_API` | *(empty = auto)* | `responses` or `chat_completions`; by default Chat Completions when `OPENAI_BASE_URL` is set, otherwise Responses |
 | `SANDBOX_URL` | *(empty = off; `http://sandbox:8000` in Docker)* | Calculation sandbox the analyst sends pandas code to |
 | `SANDBOX_TOKEN` | *(empty)* | Optional shared secret between backend and sandbox (set the same value for both) |
 | `SANDBOX_TIMEOUT_SECONDS` | `20` | How long the backend waits for the sandbox |

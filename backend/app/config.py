@@ -20,6 +20,11 @@ class Settings(BaseSettings):
     # AI Business Analyst (read-only agent). Leave OPENAI_API_KEY empty to switch it off.
     openai_api_key: str = ""
     analyst_model: str = "gpt-5-mini"
+    # Another OpenAI-compatible provider (e.g. DeepSeek: https://api.deepseek.com). Empty = OpenAI.
+    openai_base_url: str = ""
+    # "responses" (OpenAI's default API) or "chat_completions" (what most other providers offer).
+    # Empty = chat_completions when OPENAI_BASE_URL is set, otherwise responses.
+    analyst_api: str = ""
     # Calculation sandbox for the analyst (pandas in a locked container). Empty URL = tool switched off.
     sandbox_url: str = ""
     sandbox_token: str = ""

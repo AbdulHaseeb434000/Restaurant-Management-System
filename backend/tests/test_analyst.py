@@ -55,6 +55,22 @@ def test_status_and_roles(client, admin, ba_env, monkeypatch):
     assert client.get(f"{BASE}/status", headers=admin).json()["configured"] is True
 
 
+def test_model_provider_from_settings(monkeypatch):
+    from agents import OpenAIChatCompletionsModel, OpenAIResponsesModel
+
+    monkeypatch.setattr(settings, "openai_api_key", "sk-test-not-real")
+    monkeypatch.setattr(settings, "analyst_api", "")
+    monkeypatch.setattr(settings, "openai_base_url", "")
+    assert isinstance(analyst.get_model(), OpenAIResponsesModel)  # OpenAI stays the default
+    monkeypatch.setattr(settings, "openai_base_url", "https://api.deepseek.com")
+    monkeypatch.setattr(settings, "analyst_model", "deepseek-chat")
+    model = analyst.get_model()
+    assert isinstance(model, OpenAIChatCompletionsModel)
+    assert str(model._client.base_url).startswith("https://api.deepseek.com")
+    monkeypatch.setattr(settings, "analyst_api", "responses")
+    assert isinstance(analyst.get_model(), OpenAIResponsesModel)
+
+
 def test_ask_without_key_is_503(client, ba_env):
     r = client.post(f"{BASE}/ask", headers=ba_env["ba_mgr"], json={"question": "How were sales this week?"})
     assert r.status_code == 503
@@ -125,6 +141,23 @@ def test_provider_errors_are_readable(client, ba_env, with_key, monkeypatch):
     r = client.post(f"{BASE}/ask", headers=ba_env["ba_mgr"], json={"question": "Sales?"})
     assert r.status_code == 502
     assert "rejected the API key" in r.json()["detail"]
+    assert "OpenAI" not in r.json()["detail"] and "backend/.env" not in r.json()["detail"]  # provider-neutral
+
+    resp = httpx.Response(402, request=httpx.Request("POST", "https://api.deepseek.com/chat/completions"))
+    _script(monkeypatch, [openai.APIStatusError("Insufficient Balance", response=resp, body=None)])
+    r = client.post(f"{BASE}/ask", headers=ba_env["ba_mgr"], json={"question": "Sales?"})
+    assert r.status_code == 502 and "out of credit" in r.json()["detail"]
+
+
+def test_off_message_is_provider_neutral(client, ba_env):
+    detail = client.post(f"{BASE}/ask", headers=ba_env["ba_mgr"], json={"question": "Sales?"}).json()["detail"]
+    assert detail.startswith("The AI Business Analyst is off") and "OPENAI_API_KEY" in detail
+    assert "OpenAI" not in detail and "backend/.env" not in detail
+
+
+def test_instructions_define_sales_terms():
+    text = analyst._instructions("Test Resto", "Rs")
+    assert 'never call them "net sales"' in text and "Net food & beverage sales" in text
 
 
 def test_too_many_steps_is_readable(client, ba_env, with_key, monkeypatch):

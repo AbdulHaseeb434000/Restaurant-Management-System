@@ -10,7 +10,8 @@ rolled back, so the agent cannot change data even if a report or the model misbe
     run_calculation(code, tables)           -> pandas code over full report rows, run in the locked
                                                calculation sandbox (only when SANDBOX_URL is set)
 
-The OpenAI key comes from OPENAI_API_KEY in backend/.env. Tracing to the OpenAI dashboard is off, so
+The API key comes from OPENAI_API_KEY in the server's .env file. Set OPENAI_BASE_URL (and ANALYST_MODEL) to
+use another compatible provider such as DeepSeek through the Chat Completions API. SDK tracing is off, so
 business data only leaves the server as part of the model request itself.
 """
 
@@ -52,6 +53,11 @@ MAX_TURNS = 8  # model <-> tool round trips per question
 STATEMENT_TIMEOUT_MS = 15000
 MAX_CALC_TABLES = 5  # reports one calculation may combine
 MAX_CALC_ROWS = 5000  # rows of one report sent to the sandbox (all of them, not the 50 the model sees)
+
+
+# Shown when no API key is set; provider-neutral because OPENAI_BASE_URL can point at any compatible provider.
+NOT_CONFIGURED = ("{what} off: set the AI provider's API key as OPENAI_API_KEY in the server's .env file "
+                  "(plus OPENAI_BASE_URL and ANALYST_MODEL for a provider other than the default) and restart the backend.")
 
 
 def analyst_allowed(user: User) -> bool:
@@ -308,7 +314,16 @@ How to answer:
 - Use short bullet lists or a small markdown table when comparing items or periods. Keep it brief.
 - Format money with the currency and thousands separators, e.g. {currency} 12,500.
 - Say which period your numbers cover. If a result says rows were cut off, say the list is partial.
-- When useful, end with one practical suggestion based on the numbers (e.g. an item to promote or restock).{_CALC_INSTRUCTIONS if sandbox_enabled() else ""}"""
+- When useful, end with one practical suggestion based on the numbers (e.g. an item to promote or restock).
+
+Sales terms (use the report's meaning, not the column label alone):
+- "total" columns (labelled Sales, Net Total, Avg Sales / Day, Total Spent) are what customers paid: after
+  discounts and including service charge, tax and delivery fees. Call them "total sales (incl. tax and
+  service)" or "sales"; never call them "net sales".
+- "gross" / "subtotal" columns (Gross Sales, Gross) are menu prices before discounts, service, tax and delivery.
+- Say "net sales" only for figures after discounts and before tax, service and delivery, such as the
+  "Net food & beverage sales" line of the Profit & Loss Summary.
+- When you compare or combine figures from different reports, make sure they use the same measure.{_CALC_INSTRUCTIONS if sandbox_enabled() else ""}"""
 
 
 _CALC_INSTRUCTIONS = """
@@ -331,12 +346,22 @@ def build_agent(model: Model | str, restaurant: str, currency: str) -> Agent[Ana
     )
 
 
+def uses_chat_completions() -> bool:
+    """Responses API for OpenAI; Chat Completions for other providers (or when ANALYST_API says so)."""
+    api = settings.analyst_api.strip().lower().replace("-", "_")
+    if api in ("responses", "chat_completions"):
+        return api == "chat_completions"
+    return bool(settings.openai_base_url.strip())
+
+
 def get_model() -> Model:
-    """The real OpenAI model. Tests replace this with a scripted model so no key is needed."""
-    from agents import OpenAIResponsesModel
+    """The real model. Tests replace this with a scripted model so no key is needed."""
+    from agents import OpenAIChatCompletionsModel, OpenAIResponsesModel
     from openai import AsyncOpenAI
 
-    client = AsyncOpenAI(api_key=settings.openai_api_key.strip())
+    client = AsyncOpenAI(api_key=settings.openai_api_key.strip(), base_url=settings.openai_base_url.strip() or None)
+    if uses_chat_completions():
+        return OpenAIChatCompletionsModel(model=settings.analyst_model, openai_client=client)
     return OpenAIResponsesModel(model=settings.analyst_model, openai_client=client)
 
 

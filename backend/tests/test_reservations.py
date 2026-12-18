@@ -225,3 +225,50 @@ def test_host_role_permissions_and_audit(client, admin, floor):
     acts = {(x["action"], x["entity_id"]) for x in rows}
     assert ("reservation.cancel", str(res.json()["id"])) in acts
     assert ("reservation.no_show", str(gone["id"])) in acts
+    assert ("reservation.create", str(res.json()["id"])) in acts  # bookings made by the host are logged too
+
+
+def test_booking_seat_restore_and_waitlist_are_audited(client, admin, floor):
+    def actions(entity_type, entity_id):
+        rows = client.get("/api/audit", headers=admin, params={"entity_type": entity_type, "limit": 500}).json()["items"]
+        return {x["action"]: x for x in rows if x["entity_id"] == str(entity_id)}
+
+    hm, today = now_hm()
+    seat = book(client, admin, table_id=floor["P6"], date=today, time=hm, guest_name="Audit Seat", party_size=2).json()
+    assert "id" in seat, seat
+    later = book(client, admin, table_id=floor["P3"], time="12:00", guest_name="Audit Restore", party_size=2).json()
+
+    r = client.post(f"/api/reservations/{seat['id']}/seat", headers=admin, json={})
+    assert r.status_code == 200, r.text
+    order_no = client.get(f"/api/orders/{r.json()['order_id']}", headers=admin).json()["order_no"]
+    acts = actions("reservation", seat["id"])
+    assert "Audit Seat" in acts["reservation.create"]["summary"] and "table P6" in acts["reservation.create"]["summary"]
+    assert acts["reservation.seat"]["after"]["order_no"] == order_no and "table P6" in acts["reservation.seat"]["summary"]
+
+    client.post(f"/api/reservations/{later['id']}/cancel", headers=admin, json={"reason": "by mistake"})
+    assert client.post(f"/api/reservations/{later['id']}/restore", headers=admin).json()["status"] == "booked"
+    acts = actions("reservation", later["id"])
+    assert {"reservation.create", "reservation.cancel", "reservation.restore"} <= set(acts)
+    assert acts["reservation.restore"]["before"] == {"status": "cancelled"}
+
+    # a failed restore (not cancelled) leaves no audit row
+    n = client.get("/api/audit", headers=admin, params={"action": "reservation.restore"}).json()["total"]
+    assert client.post(f"/api/reservations/{later['id']}/restore", headers=admin).status_code == 400
+    assert client.get("/api/audit", headers=admin, params={"action": "reservation.restore"}).json()["total"] == n
+
+    gone = client.post("/api/waitlist", headers=admin, json={"guest_name": "Audit Walk", "party_size": 2}).json()
+    lost = client.post("/api/waitlist", headers=admin, json={"guest_name": "Audit Lost", "party_size": 2}).json()
+    sat = client.post("/api/waitlist", headers=admin, json={"guest_name": "Audit Sit", "party_size": 2}).json()
+    client.post(f"/api/waitlist/{gone['id']}/cancel", headers=admin)
+    client.post(f"/api/waitlist/{lost['id']}/no-show", headers=admin)
+    r = client.post(f"/api/waitlist/{sat['id']}/seat", headers=admin, json={"table_id": floor["P2"], "force": True})
+    assert r.status_code == 200, r.text
+    assert "Audit Walk" in actions("waitlist", gone["id"])["waitlist.cancel"]["summary"]
+    assert "waitlist.no_show" in actions("waitlist", lost["id"])
+    assert actions("waitlist", sat["id"])["waitlist.seat"]["after"]["table"] == "P2"
+    labels = client.get("/api/audit/actions", headers=admin).json()
+    labels = labels if isinstance(labels, dict) else {x["key"]: x["label"] for x in labels}
+    assert labels["reservation.seat"] == "Reservation seated" and labels["waitlist.cancel"] == "Walk-in left the waitlist"
+
+    for order_id in (client.get(f"/api/reservations/{seat['id']}", headers=admin).json()["order_id"], r.json()["order_id"]):
+        client.post(f"/api/orders/{order_id}/cancel", headers=admin, json={"reason": "test cleanup"})

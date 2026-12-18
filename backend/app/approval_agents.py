@@ -345,7 +345,7 @@ def build_agent(spec: AgentSpec, model: Model | str, restaurant: str, currency: 
 
 
 def get_model() -> Model:
-    """The real OpenAI model (same key and model as the Business Analyst). Tests replace this."""
+    """The real model (same key, provider and model as the Business Analyst). Tests replace this."""
     return analyst.get_model()
 
 
