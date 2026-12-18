@@ -10,7 +10,8 @@ PosNum = Annotated[Decimal, Field(gt=0), PlainSerializer(lambda v: float(v), ret
 NonNegNum = Annotated[Decimal, Field(ge=0), PlainSerializer(lambda v: float(v), return_type=float, when_used="json")]
 
 OrderType = Literal["dine_in", "takeaway", "delivery"]
-Role = Literal["admin", "manager", "cashier", "waiter", "kitchen", "storekeeper"]
+# a key of the roles table (built-in: admin, manager, cashier, waiter, kitchen, storekeeper; admins can add more)
+Role = Annotated[str, Field(min_length=2, max_length=20, pattern=r"^[a-z][a-z0-9_]*$")]
 
 
 class ORM(BaseModel):
@@ -22,7 +23,7 @@ class ORM(BaseModel):
 class Token(BaseModel):
     access_token: str
     token_type: str = "bearer"
-    user: "UserOut"
+    user: "MeOut"
 
 
 class UserOut(ORM):
@@ -50,6 +51,11 @@ class UserUpdate(BaseModel):
     role: Role | None = None
     is_active: bool | None = None
     hourly_rate: NonNegNum | None = None
+
+
+class MeOut(UserOut):
+    role_name: str = ""
+    permissions: list[str] = []
 
 
 class PasswordChange(BaseModel):
@@ -109,11 +115,59 @@ class MenuItemIn(BaseModel):
     available_dine_in: bool = True
     available_takeaway: bool = True
     available_delivery: bool = True
+    # modifier groups offered with this item, in order; None = leave unchanged
+    modifier_group_ids: list[int] | None = None
 
 
 class MenuItemOut(MenuItemIn, ORM):
     id: int
     category_name: str = ""
+    modifier_group_ids: list[int] = []  # type: ignore[assignment]
+
+
+# modifier groups (Size, Add-ons, Spice level...) offered with menu items
+
+class ModifierOptionIn(BaseModel):
+    id: int | None = None  # existing option to keep (its id stays the same), or None for a new one
+    name: str = Field(min_length=1, max_length=80)
+    price: NonNegNum = Decimal(0)  # up-charge per portion
+    inventory_item_id: int | None = None  # ingredient used per portion (recipe mode)
+    stock_qty: NonNegNum = Decimal(0)
+    is_default: bool = False
+    is_available: bool = True
+    sort_order: int = 0
+
+
+class ModifierGroupIn(BaseModel):
+    name: str = Field(min_length=1, max_length=80)
+    min_select: int = Field(default=0, ge=0, le=50)
+    max_select: int = Field(default=1, ge=0, le=50)  # 0 = no upper limit
+    sort_order: int = 0
+    is_active: bool = True
+    options: list[ModifierOptionIn] = []
+
+
+class ModifierOptionOut(ORM):
+    id: int
+    name: str
+    price: Num
+    inventory_item_id: int | None
+    inventory_item_name: str | None = None
+    stock_qty: Num
+    is_default: bool
+    is_available: bool
+    sort_order: int
+
+
+class ModifierGroupOut(ORM):
+    id: int
+    name: str
+    min_select: int
+    max_select: int
+    sort_order: int
+    is_active: bool
+    item_count: int = 0
+    options: list[ModifierOptionOut] = []
 
 
 class RecipeLineIn(BaseModel):
@@ -214,6 +268,7 @@ class OrderItemIn(BaseModel):
     menu_item_id: int
     quantity: int = Field(ge=1)
     notes: str = ""
+    modifier_option_ids: list[int] = []  # chosen modifier options (size, add-ons, spice level...)
 
 
 class OrderCreate(BaseModel):
@@ -287,6 +342,14 @@ class DeliveryStatusIn(BaseModel):
     rider_name: str | None = None
 
 
+class OrderItemModifierOut(ORM):
+    id: int
+    option_id: int | None
+    group_name: str
+    option_name: str
+    price: Num
+
+
 class OrderItemOut(ORM):
     id: int
     menu_item_id: int
@@ -301,6 +364,8 @@ class OrderItemOut(ORM):
     sent_at: datetime | None
     cancel_reason: str
     created_at: datetime
+    modifier_total: Num = Decimal(0)
+    modifiers: list[OrderItemModifierOut] = []
 
 
 class PaymentOut(ORM):
@@ -959,3 +1024,59 @@ class TimesheetOut(BaseModel):
 
 
 Token.model_rebuild()
+
+
+# --------------------------------------------------------------------------- roles, permissions, audit log
+
+class PermissionOut(BaseModel):
+    key: str
+    group: str
+    label: str
+    description: str
+    admin_only: bool
+
+
+class RoleOut(BaseModel):
+    key: str
+    name: str
+    description: str
+    is_system: bool
+    locked: bool  # admin: every permission, cannot be changed
+    permissions: list[str]
+    user_count: int
+
+
+class RoleCreate(BaseModel):
+    key: Role
+    name: str = Field(min_length=1, max_length=60)
+    description: str = Field(default="", max_length=255)
+    permissions: list[str] = []
+    copy_from: str | None = None  # start from another role's permissions
+
+
+class RoleUpdate(BaseModel):
+    name: str | None = Field(default=None, min_length=1, max_length=60)
+    description: str | None = Field(default=None, max_length=255)
+    permissions: list[str] | None = None
+
+
+class AuditOut(ORM):
+    id: int
+    created_at: datetime
+    user_id: int | None
+    user_name: str
+    user_role: str
+    action: str
+    action_label: str = ""
+    entity_type: str
+    entity_id: str
+    summary: str
+    before: dict | None = None
+    after: dict | None = None
+    source: str
+    agent: str
+
+
+class AuditPage(BaseModel):
+    total: int
+    items: list[AuditOut]

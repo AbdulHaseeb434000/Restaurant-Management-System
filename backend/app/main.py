@@ -11,6 +11,7 @@ from .database import SessionLocal
 from .migrate import run_migrations
 from .routers import (
     analyst,
+    audit_log,
     auth,
     backup,
     customers,
@@ -22,10 +23,12 @@ from .routers import (
     purchase_orders,
     reports,
     reservations,
+    roles,
     shifts,
     staff,
     tables,
 )
+from .routers import modifiers
 from .routers import settings as settings_router
 from .seed import seed
 
@@ -66,7 +69,7 @@ app.add_middleware(
     allow_headers=["*"],
 )
 
-for r in (auth, analyst, backup, settings_router, menu, tables, customers, orders, inventory, purchase_orders, proposals, shifts, staff, expenses, reports, reservations):
+for r in (auth, roles, audit_log, analyst, backup, settings_router, menu, modifiers, tables, customers, orders, inventory, purchase_orders, proposals, shifts, staff, expenses, reports, reservations):
     app.include_router(r.router)
 
 

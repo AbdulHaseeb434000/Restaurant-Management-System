@@ -9,7 +9,7 @@ from pydantic import BaseModel, Field
 from .. import analyst
 from ..config import settings
 from ..models import User
-from ..security import require_roles
+from ..security import require_permission
 
 router = APIRouter(prefix="/api/analyst", tags=["analyst"])
 log = logging.getLogger("uvicorn.error")
@@ -39,7 +39,7 @@ class AskResponse(BaseModel):
     sources: list[Source]
 
 
-def _analyst_user(user: User = Depends(require_roles(*[r for r in analyst.ANALYST_ROLES if r != "admin"]))) -> User:
+def _analyst_user(user: User = Depends(require_permission(analyst.ANALYST_PERMISSION))) -> User:
     return user
 
 

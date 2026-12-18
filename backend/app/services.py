@@ -116,10 +116,16 @@ def deduct_recipe_stock(db: Session, order: Order, settings: AppSetting, user_id
     recipes: dict[int, list[RecipeLine]] = {}
     for r in db.scalars(select(RecipeLine).where(RecipeLine.menu_item_id.in_(menu_ids))):
         recipes.setdefault(r.menu_item_id, []).append(r)
+    # each line uses its dish's recipe plus the ingredients of its chosen add-ons (modifiers)
+    uses: list[list[tuple[int, Decimal]]] = []  # per line, same order as `lines`
     needed: dict[int, Decimal] = {}
     for line in lines:
-        for r in recipes.get(line.menu_item_id, []):
-            needed[r.inventory_item_id] = needed.get(r.inventory_item_id, ZERO) + Decimal(r.quantity) * line.quantity
+        per_portion = [(r.inventory_item_id, Decimal(r.quantity)) for r in recipes.get(line.menu_item_id, [])]
+        per_portion += [(m.inventory_item_id, Decimal(m.stock_qty)) for m in line.modifiers
+                        if m.inventory_item_id and m.stock_qty]
+        uses.append(per_portion)
+        for inv_id, qty in per_portion:
+            needed[inv_id] = needed.get(inv_id, ZERO) + qty * line.quantity
     if not needed:
         order.stock_deducted = True
         return
@@ -130,10 +136,9 @@ def deduct_recipe_stock(db: Session, order: Order, settings: AppSetting, user_id
             select(InventoryItem).where(InventoryItem.id.in_(needed)).order_by(InventoryItem.id).with_for_update()
         )
     }
-    for line in lines:
+    for line, per_portion in zip(lines, uses):
         cost = sum(
-            (Decimal(r.quantity) * line.quantity * Decimal(items[r.inventory_item_id].avg_cost or 0)
-             for r in recipes.get(line.menu_item_id, [])),
+            (qty * line.quantity * Decimal(items[inv_id].avg_cost or 0) for inv_id, qty in per_portion),
             ZERO,
         )
         line.cost_amount = q2(cost)

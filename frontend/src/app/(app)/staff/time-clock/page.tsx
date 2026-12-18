@@ -40,8 +40,8 @@ function Flags({ e }: { e: TimeEntry }) {
 }
 
 export default function TimeClockPage() {
-  const { hasRole } = useAuth();
-  const isManager = hasRole("manager");
+  const { can } = useAuth();
+  const isManager = can("staff.manage");
   const [tab, setTab] = useState<"now" | "entries" | "timesheet">(isManager ? "now" : "entries");
   const [dateFrom, setDateFrom] = useState(daysAgo(6));
   const [dateTo, setDateTo] = useState(isoDate());

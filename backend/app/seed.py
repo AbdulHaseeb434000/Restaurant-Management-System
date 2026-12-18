@@ -20,6 +20,9 @@ from .models import (
     ItemCategory,
     MenuCategory,
     MenuItem,
+    MenuItemModifierGroup,
+    ModifierGroup,
+    ModifierOption,
     Order,
     OrderItem,
     Payment,
@@ -33,6 +36,7 @@ from .models import (
     Unit,
     User,
 )
+from .permissions import ensure_default_roles
 from .security import hash_password
 from .services import apply_purchase_cost, move_stock, recalc_order
 from .utils import TZ, q2, today
@@ -165,6 +169,7 @@ def seed(db: Session, demo: bool = True) -> None:
                           phone="042-35000000", currency="Rs", tax_rate=Decimal("16"),
                           service_charge_rate=Decimal("5"), default_delivery_fee=Decimal("150"),
                           receipt_footer="Thank you for dining with us! Please visit again."))
+    ensure_default_roles(db)  # normally done by migration 0007; covers an emptied roles table
     if not db.scalar(select(func.count(User.id))):
         db.add(User(username=settings.admin_username.strip().lower(), full_name="Administrator",
                     password_hash=hash_password(settings.admin_password), role="admin"))
@@ -404,7 +409,35 @@ def seed_demo(db: Session) -> None:
         db.flush()
     _seed_demo_purchase_orders(db, users, t0)
     _seed_demo_staff(db, users, admin, t0, rng)
+    _seed_demo_modifiers(db, menu_items, inv_by_name)
     db.commit()
+
+
+# name, min, max, [(option, up-charge, ingredient, qty per portion, default)], items it is offered with
+DEMO_MODIFIERS = [
+    ("Spice Level", 1, 1, [("Mild", 0, None, 0, False), ("Medium", 0, None, 0, True), ("Hot", 0, None, 0, False)],
+     ["Chicken Karahi (Half)", "Chicken Karahi (Full)", "Mutton Karahi (Half)", "Chicken Tikka", "Chicken Biryani"]),
+    ("Burger Add-ons", 0, 3, [("Extra Patty", 250, "Beef Mince", 0.12, False), ("Fried Egg", 60, "Eggs", 0.08, False),
+                              ("Extra Butter", 40, "Butter", 0.01, False)],
+     ["Zinger Burger", "Beef Smash Burger"]),
+    ("Drink Size", 1, 1, [("Regular", 0, None, 0, True), ("Large", 80, None, 0, False)],
+     ["Fresh Lime", "Mint Margarita"]),
+]
+
+
+def _seed_demo_modifiers(db: Session, menu_items: list[MenuItem], inv_by_name: dict) -> None:
+    by_name = {m.name: m for m in menu_items}
+    for g_idx, (name, lo, hi, options, items) in enumerate(DEMO_MODIFIERS):
+        group = ModifierGroup(name=name, min_select=lo, max_select=hi, sort_order=g_idx, is_active=True)
+        group.options = [
+            ModifierOption(name=o, price=Decimal(p), inventory_item_id=inv_by_name[ing].id if ing else None,
+                           stock_qty=Decimal(str(q)), is_default=d, is_available=True, sort_order=i)
+            for i, (o, p, ing, q, d) in enumerate(options)
+        ]
+        db.add(group)
+        db.flush()
+        for item_name in items:
+            db.add(MenuItemModifierGroup(menu_item_id=by_name[item_name].id, group_id=group.id, sort_order=g_idx))
 
 
 # role -> (hourly rate, start hour, end hour, break minutes, position, weekday off (Mon=0))

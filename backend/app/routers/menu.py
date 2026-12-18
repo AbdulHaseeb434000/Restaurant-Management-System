@@ -4,7 +4,9 @@ from fastapi import APIRouter, Depends, HTTPException
 from sqlalchemy import delete, func, select
 from sqlalchemy.orm import Session, joinedload
 
+from .. import modifiers
 from ..database import get_db
+from .. import audit
 from ..models import InventoryItem, MenuCategory, MenuItem, OrderItem, RecipeLine, User
 from ..schemas import (
     MenuCategoryIn,
@@ -16,16 +18,21 @@ from ..schemas import (
     RecipeOut,
     RecipeSummary,
 )
-from ..security import MANAGERS, get_current_user, require_roles
+from ..security import get_current_user, require_permission
 from ..utils import commit_or_409, get_or_404, q2
 
 router = APIRouter(prefix="/api/menu", tags=["menu"])
 
 
-def _item_out(item: MenuItem) -> MenuItemOut:
+def _item_out(item: MenuItem, group_ids: list[int] | None = None) -> MenuItemOut:
     out = MenuItemOut.model_validate(item)
     out.category_name = item.category.name if item.category else ""
+    out.modifier_group_ids = group_ids if group_ids is not None else []
     return out
+
+
+def _item_out_db(db: Session, item: MenuItem) -> MenuItemOut:
+    return _item_out(item, modifiers.group_ids_by_item(db, [item.id]).get(item.id, []))
 
 
 # ---------------------------------------------------------------- categories
@@ -53,7 +60,7 @@ def list_categories(
 
 
 @router.post("/categories", response_model=MenuCategoryOut, status_code=201)
-def create_category(data: MenuCategoryIn, db: Session = Depends(get_db), _: User = Depends(require_roles(*MANAGERS))):
+def create_category(data: MenuCategoryIn, db: Session = Depends(get_db), _: User = Depends(require_permission("menu.manage"))):
     cat = MenuCategory(**data.model_dump())
     db.add(cat)
     commit_or_409(db, "A category with this name already exists")
@@ -62,7 +69,7 @@ def create_category(data: MenuCategoryIn, db: Session = Depends(get_db), _: User
 
 @router.put("/categories/{cat_id}", response_model=MenuCategoryOut)
 def update_category(
-    cat_id: int, data: MenuCategoryIn, db: Session = Depends(get_db), _: User = Depends(require_roles(*MANAGERS))
+    cat_id: int, data: MenuCategoryIn, db: Session = Depends(get_db), _: User = Depends(require_permission("menu.manage"))
 ):
     cat = get_or_404(db, MenuCategory, cat_id, "Category")
     for k, v in data.model_dump().items():
@@ -72,7 +79,7 @@ def update_category(
 
 
 @router.delete("/categories/{cat_id}", status_code=204)
-def delete_category(cat_id: int, db: Session = Depends(get_db), _: User = Depends(require_roles(*MANAGERS))):
+def delete_category(cat_id: int, db: Session = Depends(get_db), _: User = Depends(require_permission("menu.manage"))):
     cat = get_or_404(db, MenuCategory, cat_id, "Category")
     if db.scalar(select(func.count(MenuItem.id)).where(MenuItem.category_id == cat_id)):
         raise HTTPException(status_code=400, detail="Category has menu items. Move or delete them first.")
@@ -99,34 +106,49 @@ def list_items(
     if not include_inactive:
         stmt = stmt.where(MenuItem.is_active.is_(True), MenuCategory.is_active.is_(True))
     stmt = stmt.order_by(MenuCategory.sort_order, MenuCategory.name, MenuItem.name)
-    return [_item_out(i) for i in db.scalars(stmt)]
+    rows = db.scalars(stmt).all()
+    groups = modifiers.group_ids_by_item(db, [i.id for i in rows])
+    return [_item_out(i, groups.get(i.id, [])) for i in rows]
 
 
 @router.post("/items", response_model=MenuItemOut, status_code=201)
-def create_item(data: MenuItemIn, db: Session = Depends(get_db), _: User = Depends(require_roles(*MANAGERS))):
+def create_item(data: MenuItemIn, db: Session = Depends(get_db), user: User = Depends(require_permission("menu.manage"))):
     get_or_404(db, MenuCategory, data.category_id, "Category")
-    payload = data.model_dump()
+    payload = data.model_dump(exclude={"modifier_group_ids"})
     payload["code"] = (payload["code"] or "").strip() or None
     item = MenuItem(**payload)
     db.add(item)
+    if data.modifier_group_ids:
+        db.flush()
+        modifiers.set_item_groups(db, item, data.modifier_group_ids)
     commit_or_409(db, "Item code already in use")
+    audit.record(db, user, "menu.item_create", entity_type="menu_item", entity_id=item.id,
+                 summary=f"Added {item.name} at {Decimal(item.price):,.2f}", after={"name": item.name, "price": item.price})
+    db.commit()
     db.refresh(item)
-    return _item_out(item)
+    return _item_out_db(db, item)
 
 
 @router.put("/items/{item_id}", response_model=MenuItemOut)
 def update_item(
-    item_id: int, data: MenuItemIn, db: Session = Depends(get_db), _: User = Depends(require_roles(*MANAGERS))
+    item_id: int, data: MenuItemIn, db: Session = Depends(get_db), user: User = Depends(require_permission("menu.manage"))
 ):
     item = get_or_404(db, MenuItem, item_id, "Menu item")
     get_or_404(db, MenuCategory, data.category_id, "Category")
-    payload = data.model_dump()
+    payload = data.model_dump(exclude={"modifier_group_ids"})
     payload["code"] = (payload["code"] or "").strip() or None
+    old_price = item.price
     for k, v in payload.items():
         setattr(item, k, v)
+    if data.modifier_group_ids is not None:
+        modifiers.set_item_groups(db, item, data.modifier_group_ids)
+    if Decimal(old_price) != Decimal(item.price):
+        audit.record(db, user, "menu.price_change", entity_type="menu_item", entity_id=item.id,
+                     summary=f"{item.name}: {Decimal(old_price):,.2f} -> {Decimal(item.price):,.2f}",
+                     before={"price": old_price}, after={"price": item.price})
     commit_or_409(db, "Item code already in use")
     db.refresh(item)
-    return _item_out(item)
+    return _item_out_db(db, item)
 
 
 @router.patch("/items/{item_id}/availability", response_model=MenuItemOut)
@@ -134,18 +156,20 @@ def toggle_availability(
     item_id: int,
     is_available: bool,
     db: Session = Depends(get_db),
-    _: User = Depends(require_roles("manager", "kitchen", "cashier")),
+    _: User = Depends(require_permission("menu.availability")),
 ):
     """Quick 86'ing of an item from POS / kitchen."""
     item = get_or_404(db, MenuItem, item_id, "Menu item")
     item.is_available = is_available
     db.commit()
-    return _item_out(item)
+    return _item_out_db(db, item)
 
 
 @router.delete("/items/{item_id}", status_code=204)
-def delete_item(item_id: int, db: Session = Depends(get_db), _: User = Depends(require_roles(*MANAGERS))):
+def delete_item(item_id: int, db: Session = Depends(get_db), user: User = Depends(require_permission("menu.manage"))):
     item = get_or_404(db, MenuItem, item_id, "Menu item")
+    audit.record(db, user, "menu.item_delete", entity_type="menu_item", entity_id=item.id,
+                 summary=f"Deleted {item.name}", before={"name": item.name, "price": item.price})
     if db.scalar(select(func.count(OrderItem.id)).where(OrderItem.menu_item_id == item_id)):
         # keep history intact: soft delete
         item.is_active = False
@@ -208,7 +232,7 @@ def get_recipe(item_id: int, db: Session = Depends(get_db), _: User = Depends(ge
 
 @router.put("/items/{item_id}/recipe", response_model=RecipeOut)
 def save_recipe(
-    item_id: int, data: RecipeIn, db: Session = Depends(get_db), _: User = Depends(require_roles(*MANAGERS))
+    item_id: int, data: RecipeIn, db: Session = Depends(get_db), _: User = Depends(require_permission("menu.manage"))
 ):
     item = get_or_404(db, MenuItem, item_id, "Menu item")
     merged: dict[int, Decimal] = {}

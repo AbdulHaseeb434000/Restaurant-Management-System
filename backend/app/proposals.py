@@ -27,9 +27,10 @@ from pydantic import BaseModel, Field, ValidationError, field_validator
 from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
-from . import purchasing
+from . import audit, purchasing
 from .models import AgentProposal, AgentProposalEvent, InventoryItem, MenuItem, Supplier, User
 from .schemas import NonNegNum, PosNum, PurchaseOrderIn, PurchaseOrderLineIn
+from .security import has_perm
 from .utils import q2, today
 
 STATUSES = ("pending", "approved", "rejected")
@@ -87,7 +88,7 @@ def _json(model: BaseModel) -> str:
 class Kind:
     key: str
     label: str
-    roles: tuple[str, ...]  # who may see and decide (admin always may)
+    permission: str  # who may see and decide (admin always may); see app/permissions.py
     payload_model: type[BaseModel]
     validate: Callable[[Session, BaseModel, int | None], str]  # -> title; raises ProposalError
     details: Callable[[Session, BaseModel], dict]  # current data for the approval screen
@@ -169,8 +170,10 @@ def _execute_reorder(db: Session, proposal: AgentProposal, p: ReorderPayload, us
         items=[PurchaseOrderLineIn(item_id=ln.item_id, quantity=ln.quantity, unit_cost=ln.unit_cost) for ln in p.lines],
     )
     po = purchasing.create_purchase_order(db, data, user.id)
-    if user.role in ("admin", "manager"):  # same rule as the Approve button on a purchase order
+    if has_perm(user, "purchase_orders.approve"):  # same rule as the Approve button on a purchase order
         purchasing.approve_purchase_order(db, po, user.id)
+        audit.record(db, user, "purchase_order.approve", entity_type="purchase_order", entity_id=po.id,
+                     summary=f"Approved {po.po_no} (from {proposal.proposal_no})", source="agent", agent=proposal.agent)
     return "purchase_order", po.id, po.po_no
 
 
@@ -239,25 +242,29 @@ def _execute_price(db: Session, proposal: AgentProposal, p: PriceChangePayload, 
             status_code=409,
             detail=f"The price of '{item.name}' was changed to {_money(item.price):,.2f} after this was proposed. Reject it and ask the agent again.",
         )
+    old_price = item.price
     item.price = q2(p.new_price)  # the same field the Menu screen's Save changes
+    audit.record(db, user, "menu.price_change", entity_type="menu_item", entity_id=item.id,
+                 summary=f"{item.name}: {_money(old_price):,.2f} -> {_money(item.price):,.2f} (from {proposal.proposal_no})",
+                 before={"price": old_price}, after={"price": item.price}, source="agent", agent=proposal.agent)
     db.flush()
     return "menu_item", item.id, item.name
 
 
 KINDS: dict[str, Kind] = {
-    "reorder": Kind("reorder", "Reorder (purchase order)", ("manager", "storekeeper"), ReorderPayload,
+    "reorder": Kind("reorder", "Reorder (purchase order)", "ai.reorder", ReorderPayload,
                     _validate_reorder, _reorder_details, _execute_reorder),
-    "price_change": Kind("price_change", "Menu price change", ("manager",), PriceChangePayload,
+    "price_change": Kind("price_change", "Menu price change", "ai.price_change", PriceChangePayload,
                          _validate_price, _price_details, _execute_price),
 }
 
 
-def kinds_for(role: str) -> list[str]:
-    return [k.key for k in KINDS.values() if role == "admin" or role in k.roles]
+def kinds_for(user: User) -> list[str]:
+    return [k.key for k in KINDS.values() if has_perm(user, k.permission)]
 
 
 def can_decide(user: User, kind: str) -> bool:
-    return kind in kinds_for(user.role)
+    return kind in kinds_for(user)
 
 
 def parse_payload(kind: str, data: dict | str) -> BaseModel:
@@ -345,6 +352,9 @@ def approve(db: Session, proposal_id: int, user: User, note: str = "", changes: 
     proposal.decision_note = (note or "").strip()[:1000]
     proposal.result_type, proposal.result_id, proposal.result_no = ref_type, ref_id, ref_no
     _event(proposal, "approved", user.id, f"Applied: {ref_type.replace('_', ' ')} {ref_no}" + (f". Note: {proposal.decision_note}" if proposal.decision_note else ""))
+    audit.record(db, user, "proposal.approve", entity_type="proposal", entity_id=proposal.id,
+                 summary=f"Approved {proposal.proposal_no}: {proposal.title} -> {ref_type.replace('_', ' ')} {ref_no}",
+                 after=json.loads(proposal.payload), source="agent", agent=proposal.agent)
     db.flush()
     return proposal
 
@@ -366,6 +376,9 @@ def reject(db: Session, proposal_id: int, user: User, note: str = "") -> AgentPr
     proposal.decided_at = _now()
     proposal.decision_note = (note or "").strip()[:1000]
     _event(proposal, "rejected", user.id, proposal.decision_note)
+    audit.record(db, user, "proposal.reject", entity_type="proposal", entity_id=proposal.id,
+                 summary=f"Rejected {proposal.proposal_no}: {proposal.title}" + (f". Note: {proposal.decision_note}" if proposal.decision_note else ""),
+                 source="agent", agent=proposal.agent)
     db.flush()
     return proposal
 

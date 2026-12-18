@@ -14,6 +14,7 @@ import {
   ChefHat,
   ClipboardList,
   DatabaseBackup,
+  FileClock,
   History,
   LayoutDashboard,
   LayoutGrid,
@@ -25,6 +26,7 @@ import {
   Receipt,
   Settings,
   ShieldCheck,
+  ShieldEllipsis,
   ShoppingCart,
   Sparkles,
   SlidersHorizontal,
@@ -38,7 +40,7 @@ import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
 import { useEffect, useState } from "react";
 import { homeFor, useAuth } from "@/lib/auth";
-import type { Role } from "@/lib/types";
+import type { Role, User } from "@/lib/types";
 import { Spinner } from "./ui";
 
 interface NavItem {
@@ -101,23 +103,70 @@ const NAV: { section: string; items: NavItem[] }[] = [
     section: "Admin",
     items: [
       { href: "/users", label: "Users", icon: UserCog, roles: [] },
+      { href: "/roles", label: "Roles & Permissions", icon: ShieldEllipsis, roles: [] },
+      { href: "/audit", label: "Audit Log", icon: FileClock, roles: ["manager"] },
       { href: "/backup", label: "Backup & Restore", icon: DatabaseBackup, roles: [] },
       { href: "/settings", label: "Settings", icon: Settings, roles: ["manager"] },
     ],
   },
 ];
 
+/**
+ * Who sees each page: any of these permissions (see backend app/permissions.py), so a role edited on
+ * Roles & Permissions changes the menu too. "*" = every signed-in user. A page missing here falls
+ * back to its `roles` list above.
+ */
+const NAV_PERMS: Record<string, string[]> = {
+  "/": ["dashboard.view"],
+  "/pos": ["orders.take"],
+  "/tables": ["orders.take", "tables.status", "tables.manage"],
+  "/reservations": ["reservations.manage"],
+  "/orders": ["orders.take", "orders.payment"],
+  "/kitchen": ["kitchen.view"],
+  "/deliveries": ["orders.payment"],
+  "/shifts": ["shifts.till", "shifts.manage"],
+  "/customers": ["customers.edit", "customers.delete"],
+  "/staff/time-clock": ["*"],
+  "/staff/schedule": ["*"],
+  "/menu": ["menu.manage"],
+  "/inventory/stock": ["inventory.view", "inventory.manage"],
+  "/inventory/items": ["inventory.manage"],
+  "/inventory/purchase-orders": ["purchase_orders.edit", "purchase_orders.approve"],
+  "/inventory/purchases": ["inventory.manage"],
+  "/inventory/issues": ["inventory.manage"],
+  "/inventory/adjustments": ["inventory.adjust_kitchen", "inventory.adjust_store"],
+  "/inventory/suppliers": ["inventory.manage"],
+  "/inventory/ledger": ["inventory.view", "inventory.manage"],
+  "/reports/day-end": ["reports.day_end", "reports.view"],
+  "/expenses": ["expenses.manage"],
+  "/reports": ["reports.view"],
+  "/analyst": ["analyst.use"],
+  "/approvals": ["ai.reorder", "ai.price_change"],
+  "/users": ["users.manage"],
+  "/roles": ["roles.manage"],
+  "/audit": ["audit.view"],
+  "/backup": ["backup.manage"],
+  "/settings": ["settings.manage"],
+};
+
 function isActive(pathname: string, href: string) {
   return href === "/" ? pathname === "/" : pathname === href || pathname.startsWith(`${href}/`);
 }
 
-export function canAccess(pathname: string, role: Role): boolean {
-  if (role === "admin") return true;
+function mayOpen(item: NavItem, user: Pick<User, "role" | "permissions">): boolean {
+  if (user.role === "admin") return true;
+  const perms = NAV_PERMS[item.href];
+  if (!perms) return item.roles.includes(user.role);
+  return perms.includes("*") || perms.some((p) => user.permissions?.includes(p));
+}
+
+export function canAccess(pathname: string, user: Pick<User, "role" | "permissions">): boolean {
+  if (user.role === "admin") return true;
   const all = NAV.flatMap((s) => s.items);
   const match = all
     .filter((i) => isActive(pathname, i.href))
     .sort((a, b) => b.href.length - a.href.length)[0];
-  return !match || match.roles.includes(role);
+  return !match || mayOpen(match, user);
 }
 
 export default function AppShell({ children }: { children: React.ReactNode }) {
@@ -137,13 +186,13 @@ export default function AppShell({ children }: { children: React.ReactNode }) {
 
   if (loading || !user) return <Spinner className="h-screen" />;
 
-  const allowed = canAccess(pathname, user.role);
+  const allowed = canAccess(pathname, user);
   const activeHref = NAV.flatMap((s) => s.items)
     .filter((i) => isActive(pathname, i.href))
     .sort((a, b) => b.href.length - a.href.length)[0]?.href;
   const sections = NAV.map((s) => ({
     ...s,
-    items: s.items.filter((i) => user.role === "admin" || i.roles.includes(user.role)),
+    items: s.items.filter((i) => mayOpen(i, user)),
   })).filter((s) => s.items.length);
 
   return (
@@ -195,7 +244,7 @@ export default function AppShell({ children }: { children: React.ReactNode }) {
         <div className="border-t border-slate-800 p-3">
           <div className="mb-2 px-2">
             <div className="truncate text-sm font-medium text-white">{user.full_name}</div>
-            <div className="text-xs capitalize text-slate-400">{user.role}</div>
+            <div className="text-xs capitalize text-slate-400">{user.role_name || user.role}</div>
           </div>
           <button className="btn w-full justify-start text-slate-300 hover:bg-slate-800 hover:text-white" onClick={logout}>
             <LogOut size={16} /> Sign out
@@ -217,8 +266,8 @@ export default function AppShell({ children }: { children: React.ReactNode }) {
           ) : (
             <div className="card mx-auto mt-10 max-w-md p-8 text-center">
               <h2 className="text-lg font-semibold">Access denied</h2>
-              <p className="mt-2 text-sm text-slate-500">Your role ({user.role}) cannot open this page.</p>
-              <Link href={homeFor(user.role)} className="btn-primary mt-4">
+              <p className="mt-2 text-sm text-slate-500">Your role ({user.role_name || user.role}) cannot open this page.</p>
+              <Link href={homeFor(user.role, user.permissions)} className="btn-primary mt-4">
                 Go to my home page
               </Link>
             </div>

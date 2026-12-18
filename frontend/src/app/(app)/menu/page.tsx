@@ -1,16 +1,17 @@
 "use client";
 
 import clsx from "clsx";
-import { BookOpenCheck, Pencil, Plus, Trash2 } from "lucide-react";
+import { BookOpenCheck, ListPlus, Pencil, Plus, Trash2 } from "lucide-react";
 import { useState } from "react";
 import { AsyncButton, Badge, Empty, ErrorBox, Field, Modal, PageHeader, Spinner, Toggle, useConfirm, useToast } from "@/components/ui";
 import ExportButton from "@/components/ExportButton";
+import ModifierGroupsEditor, { ruleText } from "@/components/ModifierGroupsEditor";
 import RecipeEditor from "@/components/RecipeEditor";
 import { api } from "@/lib/api";
 import { money } from "@/lib/format";
 import { menuSheets } from "@/lib/exports";
 import { useApi } from "@/lib/hooks";
-import type { MenuCategory, MenuItem, RecipeSummary } from "@/lib/types";
+import type { MenuCategory, MenuItem, ModifierGroup, RecipeSummary } from "@/lib/types";
 
 type ItemForm = Omit<MenuItem, "id" | "category_name"> & { id?: number };
 type CatForm = { id?: number; name: string; sort_order: number; is_active: boolean };
@@ -27,6 +28,9 @@ export default function MenuPage() {
   const { data: items, error, reload } = useApi<MenuItem[]>("/menu/items", { include_inactive: true, search, category_id: cat === "all" ? undefined : cat });
   const [item, setItem] = useState<ItemForm | null>(null);
   const [catForm, setCatForm] = useState<CatForm | null>(null);
+  const [modsOpen, setModsOpen] = useState(false);
+  const { data: modGroups, reload: reloadMods } = useApi<ModifierGroup[]>("/menu/modifier-groups", { include_inactive: true });
+  const modById = new Map((modGroups ?? []).map((g) => [g.id, g]));
 
   const newItem = (): ItemForm => ({
     category_id: cat === "all" ? categories?.[0]?.id ?? 0 : cat,
@@ -40,6 +44,7 @@ export default function MenuPage() {
     available_dine_in: true,
     available_takeaway: true,
     available_delivery: true,
+    modifier_group_ids: [],
   });
 
   const saveItem = async () => {
@@ -100,6 +105,7 @@ export default function MenuPage() {
         actions={
           <>
             <ExportButton filename="Menu" sheets={() => menuSheets(items ?? [])} disabled={!items?.length} />
+            <button className="btn-secondary" onClick={() => setModsOpen(true)}><ListPlus size={16} /> Modifier groups</button>
             <button className="btn-secondary" onClick={() => setCatForm({ name: "", sort_order: (categories?.length ?? 0) + 1, is_active: true })}><Plus size={16} /> Category</button>
             <button className="btn-primary" disabled={!categories?.length} onClick={() => setItem(newItem())}><Plus size={16} /> Menu item</button>
           </>
@@ -136,6 +142,11 @@ export default function MenuPage() {
                       <td>
                         <div className="font-medium">{m.name}</div>
                         {m.description && <div className="text-xs text-slate-500">{m.description}</div>}
+                        {m.modifier_group_ids?.length > 0 && (
+                          <div className="mt-0.5 text-xs text-brand-700">
+                            Options: {m.modifier_group_ids.map((id) => modById.get(id)?.name).filter(Boolean).join(", ")}
+                          </div>
+                        )}
                         {!m.is_active && <Badge color="red">INACTIVE</Badge>}
                       </td>
                       <td>{m.category_name}</td>
@@ -179,6 +190,7 @@ export default function MenuPage() {
         </div>
       </div>
 
+      <ModifierGroupsEditor open={modsOpen} onClose={() => setModsOpen(false)} onChanged={() => { reloadMods(); reload(); }} />
       <RecipeEditor
         item={recipeItem}
         onClose={() => setRecipeItem(null)}
@@ -200,6 +212,33 @@ export default function MenuPage() {
             <Field label="Sale price"><input className="input" type="number" min={0} step="0.01" value={item.price} onChange={(e) => setItem({ ...item, price: e.target.value as unknown as number })} /></Field>
             <Field label="Estimated cost"><input className="input" type="number" min={0} step="0.01" value={item.cost_price} onChange={(e) => setItem({ ...item, cost_price: e.target.value as unknown as number })} /></Field>
             <Field label="Description" className="sm:col-span-2"><textarea className="input" rows={2} value={item.description} onChange={(e) => setItem({ ...item, description: e.target.value })} /></Field>
+            <div className="space-y-1.5 sm:col-span-2">
+              <div className="label">Modifier groups offered with this item</div>
+              {!modGroups?.length ? (
+                <div className="text-xs text-slate-500">No modifier groups yet. Use the Modifier groups button to make Size, Add-ons or Spice level.</div>
+              ) : (
+                <div className="grid gap-1.5 sm:grid-cols-2">
+                  {modGroups.map((g) => {
+                    const ids = item.modifier_group_ids ?? [];
+                    const on = ids.includes(g.id);
+                    return (
+                      <label key={g.id} className={clsx("flex cursor-pointer items-start gap-2 rounded-lg border px-2.5 py-1.5 text-sm", on ? "border-brand-400 bg-brand-50" : "border-slate-200", !g.is_active && "opacity-50")}>
+                        <input
+                          type="checkbox"
+                          className="mt-0.5"
+                          checked={on}
+                          onChange={(e) => setItem({ ...item, modifier_group_ids: e.target.checked ? [...ids, g.id] : ids.filter((x) => x !== g.id) })}
+                        />
+                        <span>
+                          {g.name}
+                          <span className="block text-xs text-slate-500">{ruleText(g.min_select, g.max_select)} · {g.options.length} options</span>
+                        </span>
+                      </label>
+                    );
+                  })}
+                </div>
+              )}
+            </div>
             <div className="space-y-2 sm:col-span-2">
               <div className="label">Sold for</div>
               <div className="flex flex-wrap gap-4">

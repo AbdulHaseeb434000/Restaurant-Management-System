@@ -2,11 +2,12 @@
 
 import { useParams } from "next/navigation";
 import { useEffect } from "react";
+import { ModifierLines } from "@/components/ModifierPicker";
 import { Spinner } from "@/components/ui";
 import { useAuth } from "@/lib/auth";
 import { dateTime, money, ORDER_TYPE_LABEL, titleCase } from "@/lib/format";
 import { useApi } from "@/lib/hooks";
-import type { Order } from "@/lib/types";
+import type { Order, OrderItemModifier } from "@/lib/types";
 
 export default function ReceiptPage() {
   const { id } = useParams<{ id: string }>();
@@ -25,11 +26,12 @@ export default function ReceiptPage() {
   if (!order || !settings) return <Spinner />;
 
   // consolidate identical lines that were fired in separate KOTs
-  const grouped = new Map<string, { key: string; name: string; unit_price: number; quantity: number; line_total: number }>();
+  const grouped = new Map<string, { key: string; name: string; modifiers: OrderItemModifier[]; unit_price: number; quantity: number; line_total: number }>();
   for (const i of order.items) {
     if (i.status === "cancelled") continue;
-    const key = `${i.menu_item_id}-${i.unit_price}`;
-    const g = grouped.get(key) ?? { key, name: i.name, unit_price: i.unit_price, quantity: 0, line_total: 0 };
+    const mods = i.modifiers ?? [];
+    const key = `${i.menu_item_id}-${i.unit_price}-${mods.map((m) => `${m.group_name}:${m.option_name}`).join("|")}`;
+    const g = grouped.get(key) ?? { key, name: i.name, modifiers: mods, unit_price: i.unit_price, quantity: 0, line_total: 0 };
     g.quantity += i.quantity;
     g.line_total += i.line_total;
     grouped.set(key, g);
@@ -71,6 +73,7 @@ export default function ReceiptPage() {
             <tr key={i.key}>
               <td className="pr-1 align-top">
                 {i.name}
+                <ModifierLines modifiers={i.modifiers} showPrice className="pl-2 text-[10px]" />
                 <div className="text-[10px]">@ {money(i.unit_price, false)}</div>
               </td>
               <td className="text-right align-top">{i.quantity}</td>

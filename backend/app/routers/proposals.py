@@ -19,13 +19,13 @@ from .. import analyst, approval_agents, proposals
 from ..config import settings
 from ..database import get_db
 from ..models import AgentProposal, AgentProposalEvent, User
-from ..security import require_roles
+from ..security import require_permission
 from .analyst import _friendly_error
 
 router = APIRouter(prefix="/api/proposals", tags=["approvals"])
 log = logging.getLogger("uvicorn.error")
 
-any_decider = require_roles("manager", "storekeeper")
+any_decider = require_permission("ai.reorder", "ai.price_change")
 
 
 class ProposalEventOut(BaseModel):
@@ -160,7 +160,7 @@ async def run_agent(agent_key: str, body: RunIn, db: Session = Depends(get_db), 
 @router.get("/summary")
 def summary(db: Session = Depends(get_db), user: User = Depends(any_decider)):
     """Pending proposals per kind this user may decide (for the menu badge)."""
-    kinds = proposals.kinds_for(user.role)
+    kinds = proposals.kinds_for(user)
     counts = dict(db.execute(
         select(AgentProposal.kind, func.count(AgentProposal.id))
         .where(AgentProposal.status == "pending", AgentProposal.kind.in_(kinds))
@@ -177,7 +177,7 @@ def list_proposals(
     db: Session = Depends(get_db),
     user: User = Depends(any_decider),
 ):
-    kinds = proposals.kinds_for(user.role)
+    kinds = proposals.kinds_for(user)
     if kind:
         kinds = [k for k in kinds if k == kind]
     stmt = _query().where(AgentProposal.kind.in_(kinds))

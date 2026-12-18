@@ -35,16 +35,16 @@ from ..schemas import (
     TimeEntryUpdate,
     TimesheetOut,
 )
-from ..security import get_current_user, require_roles
+from ..security import get_current_user, has_perm, require_permission
 from ..utils import get_app_settings, get_or_404, today
 
 router = APIRouter(prefix="/api/staff", tags=["staff"])
 
-manager = require_roles("manager")
+manager = require_permission("staff.manage")
 
 
 def _is_manager(user: User) -> bool:
-    return user.role in ("admin", "manager")
+    return has_perm(user, "staff.manage")
 
 
 def _shift_input(data: RosterShiftIn) -> roster.ShiftInput:

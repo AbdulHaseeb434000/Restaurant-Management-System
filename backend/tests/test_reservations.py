@@ -201,3 +201,27 @@ def test_kitchen_cannot_use_reservations(client, admin, floor):
     assert client.get("/api/waitlist", headers=cook).status_code == 403
     w = login(client, "waiter7", "secret123")
     assert client.get("/api/reservations", headers=w).status_code == 200
+
+
+def test_host_role_permissions_and_audit(client, admin, floor):
+    # a custom role with only the reservations permission can book, but seating opens an order
+    r = client.post("/api/roles", headers=admin, json={"key": "host7", "name": "Host", "permissions": ["reservations.manage"]})
+    assert r.status_code == 201, r.text
+    r = client.post("/api/users", headers=admin, json={"username": "host7", "full_name": "Host", "password": "secret123", "role": "host7"})
+    assert r.status_code in (200, 201), r.text
+    host = login(client, "host7", "secret123")
+    res = book(client, host, table_id=floor["P2"], time="20:30", guest_name="Sana", party_size=2)
+    assert res.status_code == 201, res.text
+    gone = book(client, host, table_id=floor["P2"], time="22:30", guest_name="Zara", party_size=2).json()
+    hm, today = now_hm()
+    walk = book(client, admin, table_id=floor["P10"], date=today, time=hm, guest_name="Now", party_size=2).json()
+    assert client.post(f"/api/reservations/{walk['id']}/seat", headers=host, json={}).status_code == 403
+
+    # cancelling and no-shows are in the audit log
+    client.post(f"/api/reservations/{res.json()['id']}/cancel", headers=host, json={"reason": "Ill"})
+    client.post(f"/api/reservations/{gone['id']}/no-show", headers=host)
+    rows = client.get("/api/audit", headers=admin, params={"entity_type": "reservation"}).json()
+    rows = rows["items"] if isinstance(rows, dict) else rows
+    acts = {(x["action"], x["entity_id"]) for x in rows}
+    assert ("reservation.cancel", str(res.json()["id"])) in acts
+    assert ("reservation.no_show", str(gone["id"])) in acts

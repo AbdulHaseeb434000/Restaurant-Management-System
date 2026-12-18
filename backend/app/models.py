@@ -119,6 +119,55 @@ class MenuItem(TimestampMixin, Base):
     category: Mapped[MenuCategory] = relationship(back_populates="items")
 
 
+class ModifierGroup(TimestampMixin, Base):
+    """A set of choices offered with menu items, e.g. Size, Add-ons, Spice level."""
+
+    __tablename__ = "modifier_groups"
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    name: Mapped[str] = mapped_column(String(80), unique=True)
+    # how many options the guest must / may pick; max_select 0 = no upper limit
+    min_select: Mapped[int] = mapped_column(Integer, default=0)
+    max_select: Mapped[int] = mapped_column(Integer, default=1)
+    sort_order: Mapped[int] = mapped_column(Integer, default=0)
+    is_active: Mapped[bool] = mapped_column(Boolean, default=True)
+
+    options: Mapped[list["ModifierOption"]] = relationship(
+        back_populates="group", cascade="all, delete-orphan",
+        order_by=lambda: (ModifierOption.sort_order, ModifierOption.id),
+    )
+
+
+class ModifierOption(TimestampMixin, Base):
+    """One choice in a group, with its up-charge and (optionally) the ingredient it uses."""
+
+    __tablename__ = "modifier_options"
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    group_id: Mapped[int] = mapped_column(ForeignKey("modifier_groups.id", ondelete="CASCADE"), index=True)
+    name: Mapped[str] = mapped_column(String(80))
+    price: Mapped[Decimal] = mapped_column(Money, default=0)  # up-charge per portion
+    # recipe mode: ingredient taken out of stock per portion when this option is sold
+    inventory_item_id: Mapped[int | None] = mapped_column(ForeignKey("inventory_items.id"), nullable=True)
+    stock_qty: Mapped[Decimal] = mapped_column(Numeric(12, 4), default=0)
+    is_default: Mapped[bool] = mapped_column(Boolean, default=False)
+    is_available: Mapped[bool] = mapped_column(Boolean, default=True)
+    sort_order: Mapped[int] = mapped_column(Integer, default=0)
+
+    group: Mapped[ModifierGroup] = relationship(back_populates="options")
+    inventory_item: Mapped["InventoryItem | None"] = relationship()
+
+
+class MenuItemModifierGroup(Base):
+    """Which modifier groups a menu item offers, in display order."""
+
+    __tablename__ = "menu_item_modifier_groups"
+
+    menu_item_id: Mapped[int] = mapped_column(ForeignKey("menu_items.id", ondelete="CASCADE"), primary_key=True)
+    group_id: Mapped[int] = mapped_column(ForeignKey("modifier_groups.id", ondelete="CASCADE"), primary_key=True)
+    sort_order: Mapped[int] = mapped_column(Integer, default=0)
+
+
 # --------------------------------------------------------------------------- tables
 
 class DiningArea(TimestampMixin, Base):
@@ -224,9 +273,33 @@ class OrderItem(TimestampMixin, Base):
     cancel_reason: Mapped[str] = mapped_column(String(255), default="")
     # ingredient cost of this line, recorded when the recipe was deducted (recipe mode)
     cost_amount: Mapped[Decimal] = mapped_column(Money, default=0, server_default="0")
+    # sum of the chosen modifiers' up-charges for ONE portion (already included in unit_price)
+    modifier_total: Mapped[Decimal] = mapped_column(Money, default=0, server_default="0")
 
     order: Mapped[Order] = relationship(back_populates="items")
     menu_item: Mapped[MenuItem] = relationship()
+    modifiers: Mapped[list["OrderItemModifier"]] = relationship(
+        back_populates="order_item", cascade="all, delete-orphan", order_by="OrderItemModifier.id"
+    )
+
+
+class OrderItemModifier(Base):
+    """A modifier chosen on an order line. Names, price and stock use are copied at sale time."""
+
+    __tablename__ = "order_item_modifiers"
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    order_item_id: Mapped[int] = mapped_column(ForeignKey("order_items.id", ondelete="CASCADE"), index=True)
+    option_id: Mapped[int | None] = mapped_column(
+        ForeignKey("modifier_options.id", ondelete="SET NULL"), nullable=True, index=True
+    )
+    group_name: Mapped[str] = mapped_column(String(80))
+    option_name: Mapped[str] = mapped_column(String(80))
+    price: Mapped[Decimal] = mapped_column(Money, default=0)  # per portion
+    inventory_item_id: Mapped[int | None] = mapped_column(ForeignKey("inventory_items.id"), nullable=True)
+    stock_qty: Mapped[Decimal] = mapped_column(Numeric(12, 4), default=0)  # per portion
+
+    order_item: Mapped[OrderItem] = relationship(back_populates="modifiers")
 
 
 class Payment(TimestampMixin, Base):
@@ -711,3 +784,51 @@ class AgentProposalEvent(TimestampMixin, Base):
 
     proposal: Mapped[AgentProposal] = relationship(back_populates="events")
     user: Mapped[User | None] = relationship()
+
+
+# --------------------------------------------------------------------------- roles, permissions, audit log
+
+class Role(TimestampMixin, Base):
+    """A role users can be given. Built-in roles (is_system) can be edited but not deleted;
+    admin is always all-powerful and cannot be edited. Permission keys are listed in app/permissions.py."""
+
+    __tablename__ = "roles"
+
+    key: Mapped[str] = mapped_column(String(20), primary_key=True)  # stored in users.role
+    name: Mapped[str] = mapped_column(String(60))
+    description: Mapped[str] = mapped_column(String(255), default="")
+    is_system: Mapped[bool] = mapped_column(Boolean, default=False, server_default=false())
+
+    permissions: Mapped[list["RolePermission"]] = relationship(
+        back_populates="role", cascade="all, delete-orphan", order_by="RolePermission.permission"
+    )
+
+
+class RolePermission(Base):
+    __tablename__ = "role_permissions"
+
+    role_key: Mapped[str] = mapped_column(ForeignKey("roles.key", ondelete="CASCADE"), primary_key=True)
+    permission: Mapped[str] = mapped_column(String(60), primary_key=True)
+
+    role: Mapped[Role] = relationship(back_populates="permissions")
+
+
+class AuditLog(Base):
+    """Who did what, when: one row per sensitive action, written in the same transaction as the
+    action itself. Rows are never edited or deleted by the app."""
+
+    __tablename__ = "audit_log"
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now(), index=True)
+    user_id: Mapped[int | None] = mapped_column(ForeignKey("users.id", ondelete="SET NULL"), nullable=True, index=True)
+    user_name: Mapped[str] = mapped_column(String(120), default="")  # kept even if the user is later renamed
+    user_role: Mapped[str] = mapped_column(String(20), default="")
+    action: Mapped[str] = mapped_column(String(50), index=True)  # e.g. menu.price_change, order.cancel
+    entity_type: Mapped[str] = mapped_column(String(40), default="", index=True)
+    entity_id: Mapped[str] = mapped_column(String(40), default="")
+    summary: Mapped[str] = mapped_column(String(500), default="")
+    before: Mapped[str] = mapped_column(Text, default="")  # JSON, empty when not relevant
+    after: Mapped[str] = mapped_column(Text, default="")  # JSON, empty when not relevant
+    source: Mapped[str] = mapped_column(String(20), default="user")  # user | agent | system
+    agent: Mapped[str] = mapped_column(String(60), default="")  # agent name when source = agent

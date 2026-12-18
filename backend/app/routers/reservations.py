@@ -6,6 +6,7 @@ from fastapi import APIRouter, Depends, HTTPException, Query
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
+from .. import audit
 from .. import reservations as svc
 from ..database import get_db
 from ..models import DiningTable, Order, User
@@ -21,12 +22,12 @@ from ..reservation_schemas import (
     WaitlistOut,
 )
 from ..schemas import OrderCreate
-from ..security import FRONT_OF_HOUSE, require_roles
+from ..security import has_perm, require_permission
 from ..utils import today
 from . import orders as orders_router
 
 router = APIRouter(prefix="/api", tags=["reservations"])
-HOSTS = require_roles(*FRONT_OF_HOUSE)
+HOSTS = require_permission("reservations.manage")
 
 
 def _out(db: Session, r: Reservation) -> ReservationOut:
@@ -96,16 +97,22 @@ def update_reservation(
 
 @router.post("/reservations/{reservation_id}/cancel", response_model=ReservationOut)
 def cancel_reservation(
-    reservation_id: int, data: ReasonIn, db: Session = Depends(get_db), _: User = Depends(HOSTS)
+    reservation_id: int, data: ReasonIn, db: Session = Depends(get_db), user: User = Depends(HOSTS)
 ):
-    svc.cancel_reservation(db, svc.get_reservation(db, reservation_id, lock=True), data.reason)
+    r = svc.get_reservation(db, reservation_id, lock=True)
+    svc.cancel_reservation(db, r, data.reason)
+    audit.record(db, user, "reservation.cancel", entity_type="reservation", entity_id=r.id,
+                 summary=f"{r.reservation_no} for {r.guest_name} cancelled" + (f": {data.reason}" if data.reason else ""))
     db.commit()
     return _reload(db, reservation_id)
 
 
 @router.post("/reservations/{reservation_id}/no-show", response_model=ReservationOut)
-def no_show_reservation(reservation_id: int, db: Session = Depends(get_db), _: User = Depends(HOSTS)):
-    svc.mark_no_show(db, svc.get_reservation(db, reservation_id, lock=True))
+def no_show_reservation(reservation_id: int, db: Session = Depends(get_db), user: User = Depends(HOSTS)):
+    r = svc.get_reservation(db, reservation_id, lock=True)
+    svc.mark_no_show(db, r)
+    audit.record(db, user, "reservation.no_show", entity_type="reservation", entity_id=r.id,
+                 summary=f"{r.reservation_no} for {r.guest_name} marked no-show")
     db.commit()
     return _reload(db, reservation_id)
 
@@ -115,6 +122,11 @@ def restore_reservation(reservation_id: int, db: Session = Depends(get_db), _: U
     svc.restore_reservation(db, svc.get_reservation(db, reservation_id, lock=True))
     db.commit()
     return _reload(db, reservation_id)
+
+
+def _need_take_orders(user: User) -> None:
+    if not has_perm(user, "orders.take"):
+        raise HTTPException(status_code=403, detail="Seating a party opens an order, which needs the Take orders permission")
 
 
 def _open_order(db: Session, user: User, table_id: int, guests: int, name: str, phone: str, notes: str,
@@ -141,6 +153,7 @@ def seat_reservation(
     reservation_id: int, data: SeatIn, db: Session = Depends(get_db), user: User = Depends(HOSTS)
 ):
     """Seat a booked party: opens a dine-in order on the table. 409 = a warning the host can override."""
+    _need_take_orders(user)
     r = svc.get_reservation(db, reservation_id, lock=True)
     if r.status != "booked":
         raise HTTPException(status_code=400, detail=f"Reservation {r.reservation_no} is {r.status.replace('_', '-')}")
@@ -228,6 +241,7 @@ def waitlist_cancel(entry_id: int, db: Session = Depends(get_db), _: User = Depe
 @router.post("/waitlist/{entry_id}/seat", response_model=WaitlistOut)
 def seat_waitlist(entry_id: int, data: SeatIn, db: Session = Depends(get_db), user: User = Depends(HOSTS)):
     """Seat a waiting party: opens a dine-in order on the table. 409 = a warning the host can override."""
+    _need_take_orders(user)
     e = svc.get_waitlist_entry(db, entry_id, lock=True)
     if e.status != "waiting":
         raise HTTPException(status_code=400, detail=f"{e.guest_name} is no longer waiting ({e.status.replace('_', '-')})")
