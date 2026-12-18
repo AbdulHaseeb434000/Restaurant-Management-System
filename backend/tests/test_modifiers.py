@@ -245,3 +245,26 @@ def test_addon_ingredients_in_recipe_mode(client, admin, setup_data):
         assert inv(cheese["id"])["kitchen_qty"] == 10
     finally:
         _set_mode(client, admin, "issue")
+
+
+def test_modifier_groups_need_menu_permission_and_are_audited(client, admin, setup_data):
+    from tests.conftest import login
+
+    r = client.post("/api/users", headers=admin, json={"username": "mg_cash", "full_name": "MG Cash",
+                                                       "password": "secret123", "role": "cashier"})
+    assert r.status_code == 201, r.text
+    cash = login(client, "mg_cash", "secret123")
+    assert _group(client, cash, name="NoPerm").status_code == 403
+
+    g = _group(client, admin, name="Audited Sauce", options=[{"name": "Mayo", "price": 20}]).json()
+    body = {"name": "Audited Sauce", "min_select": 0, "max_select": 1,
+            "options": [{"id": g["options"][0]["id"], "name": "Mayo", "price": 35}]}
+    assert client.put(f"/api/menu/modifier-groups/{g['id']}", headers=admin, json=body).status_code == 200
+    assert client.delete(f"/api/menu/modifier-groups/{g['id']}", headers=admin).status_code == 204
+
+    rows = client.get("/api/audit", headers=admin, params={"entity_type": "modifier_group"}).json()
+    rows = rows["items"] if isinstance(rows, dict) else rows
+    mine = [x for x in rows if x["entity_id"] == str(g["id"])]
+    assert {x["action"] for x in mine} == {"modifier_group.create", "modifier_group.update", "modifier_group.delete"}
+    upd = next(x for x in mine if x["action"] == "modifier_group.update")
+    assert upd["after"]["options"]["Mayo"] == 35 and upd["before"]["options"]["Mayo"] == 20

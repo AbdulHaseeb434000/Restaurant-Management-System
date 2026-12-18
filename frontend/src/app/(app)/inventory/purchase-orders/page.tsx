@@ -34,8 +34,8 @@ export default function PurchaseOrdersPage() {
 function PurchaseOrders() {
   const toast = useToast();
   const confirm = useConfirm();
-  const { hasRole } = useAuth();
-  const isManager = hasRole("manager");
+  const { can } = useAuth();
+  const isManager = can("purchase_orders.approve");
   const params = useSearchParams();
   const [dateFrom, setDateFrom] = useState(daysAgo(60));
   const [dateTo, setDateTo] = useState(isoDate());

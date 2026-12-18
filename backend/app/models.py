@@ -784,3 +784,51 @@ class AgentProposalEvent(TimestampMixin, Base):
 
     proposal: Mapped[AgentProposal] = relationship(back_populates="events")
     user: Mapped[User | None] = relationship()
+
+
+# --------------------------------------------------------------------------- roles, permissions, audit log
+
+class Role(TimestampMixin, Base):
+    """A role users can be given. Built-in roles (is_system) can be edited but not deleted;
+    admin is always all-powerful and cannot be edited. Permission keys are listed in app/permissions.py."""
+
+    __tablename__ = "roles"
+
+    key: Mapped[str] = mapped_column(String(20), primary_key=True)  # stored in users.role
+    name: Mapped[str] = mapped_column(String(60))
+    description: Mapped[str] = mapped_column(String(255), default="")
+    is_system: Mapped[bool] = mapped_column(Boolean, default=False, server_default=false())
+
+    permissions: Mapped[list["RolePermission"]] = relationship(
+        back_populates="role", cascade="all, delete-orphan", order_by="RolePermission.permission"
+    )
+
+
+class RolePermission(Base):
+    __tablename__ = "role_permissions"
+
+    role_key: Mapped[str] = mapped_column(ForeignKey("roles.key", ondelete="CASCADE"), primary_key=True)
+    permission: Mapped[str] = mapped_column(String(60), primary_key=True)
+
+    role: Mapped[Role] = relationship(back_populates="permissions")
+
+
+class AuditLog(Base):
+    """Who did what, when: one row per sensitive action, written in the same transaction as the
+    action itself. Rows are never edited or deleted by the app."""
+
+    __tablename__ = "audit_log"
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now(), index=True)
+    user_id: Mapped[int | None] = mapped_column(ForeignKey("users.id", ondelete="SET NULL"), nullable=True, index=True)
+    user_name: Mapped[str] = mapped_column(String(120), default="")  # kept even if the user is later renamed
+    user_role: Mapped[str] = mapped_column(String(20), default="")
+    action: Mapped[str] = mapped_column(String(50), index=True)  # e.g. menu.price_change, order.cancel
+    entity_type: Mapped[str] = mapped_column(String(40), default="", index=True)
+    entity_id: Mapped[str] = mapped_column(String(40), default="")
+    summary: Mapped[str] = mapped_column(String(500), default="")
+    before: Mapped[str] = mapped_column(Text, default="")  # JSON, empty when not relevant
+    after: Mapped[str] = mapped_column(Text, default="")  # JSON, empty when not relevant
+    source: Mapped[str] = mapped_column(String(20), default="user")  # user | agent | system
+    agent: Mapped[str] = mapped_column(String(60), default="")  # agent name when source = agent

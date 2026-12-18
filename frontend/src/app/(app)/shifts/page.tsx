@@ -29,8 +29,8 @@ function Variance({ value }: { value: number | null }) {
 }
 
 export default function ShiftsPage() {
-  const { hasRole, user } = useAuth();
-  const isManager = hasRole("manager");
+  const { can, user } = useAuth();
+  const isManager = can("shifts.manage");
   const current = useApi<CashShift | null>("/shifts/current");
   const [status, setStatus] = useState("");
   const [dateFrom, setDateFrom] = useState(daysAgo(14));

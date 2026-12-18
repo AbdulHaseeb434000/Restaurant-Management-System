@@ -4,11 +4,12 @@ from fastapi import APIRouter, Depends, HTTPException
 from sqlalchemy import func, select
 from sqlalchemy.orm import Session, joinedload, selectinload
 
+from .. import audit
 from ..database import get_db
 from ..models import InventoryItem, MenuItemModifierGroup, ModifierGroup, ModifierOption, User
 from ..schemas import ModifierGroupIn, ModifierGroupOut, ModifierOptionOut
-from ..security import MANAGERS, get_current_user, require_roles
-from ..utils import commit_or_409, get_or_404
+from ..security import get_current_user, require_permission
+from ..utils import commit_or_409
 
 router = APIRouter(prefix="/api/menu/modifier-groups", tags=["menu"])
 
@@ -69,6 +70,11 @@ def _validate(db: Session, data: ModifierGroupIn) -> None:
             raise HTTPException(status_code=400, detail=f"'{o.name}': choose the ingredient for the stock quantity")
 
 
+def _prices(group: ModifierGroup) -> dict:
+    """Name and option up-charges, for the audit log."""
+    return {"name": group.name, "options": {o.name: o.price for o in group.options}}
+
+
 def _apply(group: ModifierGroup, data: ModifierGroupIn) -> None:
     group.name = data.name.strip()
     group.min_select = data.min_select
@@ -115,31 +121,43 @@ def get_group(group_id: int, db: Session = Depends(get_db), _: User = Depends(ge
 
 
 @router.post("", response_model=ModifierGroupOut, status_code=201)
-def create_group(data: ModifierGroupIn, db: Session = Depends(get_db), _: User = Depends(require_roles(*MANAGERS))):
+def create_group(data: ModifierGroupIn, db: Session = Depends(get_db), user: User = Depends(require_permission("menu.manage"))):
     _validate(db, data)
     g = ModifierGroup()
     g.options = []
     _apply(g, data)
     db.add(g)
     commit_or_409(db, "A modifier group with this name already exists")
+    audit.record(db, user, "modifier_group.create", entity_type="modifier_group", entity_id=g.id,
+                 summary=f"Added modifier group {g.name}", after=_prices(g))
+    db.commit()
     return _group_out(_load(db, g.id))
 
 
 @router.put("/{group_id}", response_model=ModifierGroupOut)
 def update_group(
-    group_id: int, data: ModifierGroupIn, db: Session = Depends(get_db), _: User = Depends(require_roles(*MANAGERS))
+    group_id: int, data: ModifierGroupIn, db: Session = Depends(get_db), user: User = Depends(require_permission("menu.manage"))
 ):
     g = _load(db, group_id)
     _validate(db, data)
+    old = _prices(g)
     _apply(g, data)
     commit_or_409(db, "A modifier group with this name already exists")
+    new = _prices(_load(db, group_id))
+    if old != new:
+        before, after = audit.changes(old, new)
+        audit.record(db, user, "modifier_group.update", entity_type="modifier_group", entity_id=group_id,
+                     summary=f"Changed modifier group {new['name']}", before=before, after=after)
+        db.commit()
     db.expire_all()
     return _group_out(_load(db, group_id), _item_counts(db).get(group_id, 0))
 
 
 @router.delete("/{group_id}", status_code=204)
-def delete_group(group_id: int, db: Session = Depends(get_db), _: User = Depends(require_roles(*MANAGERS))):
+def delete_group(group_id: int, db: Session = Depends(get_db), user: User = Depends(require_permission("menu.manage"))):
     """Remove the group from every item. Past orders keep their own copy of the chosen options."""
-    g = get_or_404(db, ModifierGroup, group_id, "Modifier group")
+    g = _load(db, group_id)
+    audit.record(db, user, "modifier_group.delete", entity_type="modifier_group", entity_id=group_id,
+                 summary=f"Deleted modifier group {g.name}", before=_prices(g))
     db.delete(g)
     commit_or_409(db)

@@ -24,8 +24,8 @@ export default function TablesPage() {
   const router = useRouter();
   const toast = useToast();
   const confirm = useConfirm();
-  const { hasRole } = useAuth();
-  const isManager = hasRole("manager");
+  const { can } = useAuth();
+  const isManager = can("tables.manage");
   const { data: tables, error, reload } = useApi<DiningTable[]>("/tables", undefined, { refreshMs: 15000 });
   const { data: areas, reload: reloadAreas } = useApi<Area[]>("/areas");
   const [selected, setSelected] = useState<DiningTable | null>(null);

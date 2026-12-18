@@ -67,7 +67,7 @@ function csvEscape(v: unknown) {
 
 export default function ReportPage() {
   const { key } = useParams<{ key: string }>();
-  const { settings, hasRole } = useAuth();
+  const { settings, can } = useAuth();
   const [dateFrom, setDateFrom] = useState(key === "day-end" ? isoDate() : daysAgo(6));
   const [dateTo, setDateTo] = useState(isoDate());
   // links from elsewhere (e.g. the AI analyst's sources) can open a report for an exact period
@@ -120,7 +120,7 @@ export default function ReportPage() {
 
   return (
     <div>
-      {hasRole("manager") && (
+      {can("reports.view") && (
         <div className="no-print mb-2">
           <Link href="/reports" className="inline-flex items-center gap-1 text-sm text-slate-500 hover:text-brand-700"><ArrowLeft size={14} /> All reports</Link>
         </div>

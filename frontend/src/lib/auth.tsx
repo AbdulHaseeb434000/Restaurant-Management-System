@@ -13,6 +13,8 @@ interface AuthState {
   logout: () => void;
   refreshSettings: () => Promise<void>;
   hasRole: (...roles: Role[]) => boolean;
+  /** true if the user's role has any of these permissions (admin: always) */
+  can: (...permissions: string[]) => boolean;
 }
 
 const AuthContext = createContext<AuthState | null>(null);
@@ -62,8 +64,13 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     [user],
   );
 
+  const can = useCallback(
+    (...perms: string[]) => !!user && (user.role === "admin" || perms.some((p) => user.permissions?.includes(p))),
+    [user],
+  );
+
   return (
-    <AuthContext.Provider value={{ user, settings, loading, login, logout, refreshSettings, hasRole }}>
+    <AuthContext.Provider value={{ user, settings, loading, login, logout, refreshSettings, hasRole, can }}>
       {children}
     </AuthContext.Provider>
   );
@@ -75,8 +82,8 @@ export function useAuth() {
   return ctx;
 }
 
-/** Default landing page per role */
-export function homeFor(role: Role): string {
+/** Default landing page per role; a role added on Roles & Permissions goes by its permissions */
+export function homeFor(role: Role, permissions: string[] = []): string {
   switch (role) {
     case "kitchen":
       return "/kitchen";
@@ -86,7 +93,16 @@ export function homeFor(role: Role): string {
       return "/tables";
     case "cashier":
       return "/pos";
-    default:
+    case "admin":
+    case "manager":
       return "/";
   }
+  const has = (p: string) => permissions.includes(p);
+  if (has("dashboard.view")) return "/";
+  if (has("orders.payment")) return "/pos";
+  if (has("orders.take")) return "/tables";
+  if (has("kitchen.view")) return "/kitchen";
+  if (has("inventory.view") || has("inventory.manage")) return "/inventory/stock";
+  if (has("reports.view")) return "/reports";
+  return "/staff/time-clock";
 }

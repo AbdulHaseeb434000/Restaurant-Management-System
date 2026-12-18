@@ -1,4 +1,6 @@
-export type Role = "admin" | "manager" | "cashier" | "waiter" | "kitchen" | "storekeeper";
+export type BuiltInRole = "admin" | "manager" | "cashier" | "waiter" | "kitchen" | "storekeeper";
+/** A key of the roles table: the built-in ones, or a role an admin added on Roles & Permissions. */
+export type Role = BuiltInRole | (string & {});
 export type OrderType = "dine_in" | "takeaway" | "delivery";
 
 export interface User {
@@ -9,6 +11,9 @@ export interface User {
   is_active: boolean;
   hourly_rate: number;
   created_at: string;
+  /** only on the signed-in user (/auth/me and login) */
+  role_name?: string;
+  permissions?: string[];
 }
 
 export interface AppSettings {
@@ -645,4 +650,46 @@ export interface Timesheet {
   overtime_hours: number;
   estimated_cost: number | null;
   no_show_shifts: { id: number; user_id: number; user_name: string; shift_date: string; start_at: string; end_at: string; position: string }[];
+}
+
+// ---------------------------------------------------------------- roles, permissions, audit log
+
+export interface PermissionInfo {
+  key: string;
+  group: string;
+  label: string;
+  description: string;
+  admin_only: boolean;
+}
+
+export interface RoleInfo {
+  key: string;
+  name: string;
+  description: string;
+  is_system: boolean;
+  locked: boolean;
+  permissions: string[];
+  user_count: number;
+}
+
+export interface AuditEntry {
+  id: number;
+  created_at: string;
+  user_id: number | null;
+  user_name: string;
+  user_role: string;
+  action: string;
+  action_label: string;
+  entity_type: string;
+  entity_id: string;
+  summary: string;
+  before: Record<string, unknown> | null;
+  after: Record<string, unknown> | null;
+  source: "user" | "agent" | "system" | string;
+  agent: string;
+}
+
+export interface AuditPage {
+  total: number;
+  items: AuditEntry[];
 }

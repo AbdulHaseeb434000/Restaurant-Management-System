@@ -36,6 +36,7 @@ from .models import (
     Unit,
     User,
 )
+from .permissions import ensure_default_roles
 from .security import hash_password
 from .services import apply_purchase_cost, move_stock, recalc_order
 from .utils import TZ, q2, today
@@ -168,6 +169,7 @@ def seed(db: Session, demo: bool = True) -> None:
                           phone="042-35000000", currency="Rs", tax_rate=Decimal("16"),
                           service_charge_rate=Decimal("5"), default_delivery_fee=Decimal("150"),
                           receipt_footer="Thank you for dining with us! Please visit again."))
+    ensure_default_roles(db)  # normally done by migration 0007; covers an emptied roles table
     if not db.scalar(select(func.count(User.id))):
         db.add(User(username=settings.admin_username.strip().lower(), full_name="Administrator",
                     password_hash=hash_password(settings.admin_password), role="admin"))

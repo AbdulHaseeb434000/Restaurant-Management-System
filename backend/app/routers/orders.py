@@ -5,7 +5,7 @@ from fastapi import APIRouter, Depends, HTTPException
 from sqlalchemy import func, or_, select
 from sqlalchemy.orm import Session, joinedload, selectinload
 
-from .. import modifiers, shifts
+from .. import audit, modifiers, shifts
 from ..database import get_db
 from ..models import Customer, DiningTable, MenuItem, Order, OrderItem, Payment, User
 from ..schemas import (
@@ -27,14 +27,7 @@ from ..schemas import (
     TransferIn,
     VoidIn,
 )
-from ..security import (
-    CASHIERS,
-    FRONT_OF_HOUSE,
-    KITCHEN,
-    MANAGERS,
-    get_current_user,
-    require_roles,
-)
+from ..security import get_current_user, require_permission
 from ..services import (
     balance_due,
     deduct_recipe_stock,
@@ -249,7 +242,7 @@ def get_order(order_id: int, db: Session = Depends(get_db), _: User = Depends(ge
 
 
 @router.post("/orders", response_model=OrderOut, status_code=201)
-def create_order(data: OrderCreate, db: Session = Depends(get_db), user: User = Depends(require_roles(*FRONT_OF_HOUSE))):
+def create_order(data: OrderCreate, db: Session = Depends(get_db), user: User = Depends(require_permission("orders.take"))):
     settings = get_app_settings(db)
     order = Order(
         order_no="TMP",
@@ -298,7 +291,7 @@ def create_order(data: OrderCreate, db: Session = Depends(get_db), user: User = 
 
 @router.put("/orders/{order_id}", response_model=OrderOut)
 def update_order(
-    order_id: int, data: OrderUpdate, db: Session = Depends(get_db), _: User = Depends(require_roles(*FRONT_OF_HOUSE))
+    order_id: int, data: OrderUpdate, db: Session = Depends(get_db), _: User = Depends(require_permission("orders.take"))
 ):
     order = _load_order(db, order_id, lock=True)
     _editable(order)
@@ -327,7 +320,7 @@ def update_order(
 
 @router.post("/orders/{order_id}/items", response_model=OrderOut)
 def add_items(
-    order_id: int, data: OrderItemsAdd, db: Session = Depends(get_db), _: User = Depends(require_roles(*FRONT_OF_HOUSE))
+    order_id: int, data: OrderItemsAdd, db: Session = Depends(get_db), _: User = Depends(require_permission("orders.take"))
 ):
     order = _load_order(db, order_id, lock=True)
     _editable(order)
@@ -350,7 +343,7 @@ def update_item(
     item_id: int,
     data: OrderItemUpdate,
     db: Session = Depends(get_db),
-    _: User = Depends(require_roles(*FRONT_OF_HOUSE)),
+    _: User = Depends(require_permission("orders.take")),
 ):
     order = _load_order(db, order_id, lock=True)
     _editable(order)
@@ -369,7 +362,7 @@ def update_item(
 
 @router.delete("/orders/{order_id}/items/{item_id}", response_model=OrderOut)
 def remove_item(
-    order_id: int, item_id: int, db: Session = Depends(get_db), _: User = Depends(require_roles(*FRONT_OF_HOUSE))
+    order_id: int, item_id: int, db: Session = Depends(get_db), _: User = Depends(require_permission("orders.take"))
 ):
     order = _load_order(db, order_id, lock=True)
     _editable(order)
@@ -386,7 +379,7 @@ def void_item(
     item_id: int,
     data: VoidIn,
     db: Session = Depends(get_db),
-    _: User = Depends(require_roles(*CASHIERS)),
+    user: User = Depends(require_permission("orders.cancel")),
 ):
     order = _load_order(db, order_id, lock=True)
     _editable(order)
@@ -396,6 +389,9 @@ def void_item(
     qty = data.quantity or line.quantity
     if qty > line.quantity:
         raise HTTPException(status_code=400, detail=f"Only {line.quantity} on this line")
+    audit.record(db, user, "order.item_void", entity_type="order", entity_id=order.id,
+                 summary=f"{order.order_no}: voided {qty} x {line.name} ({q2(line.unit_price * qty):,.2f}). Reason: {data.reason}",
+                 before={"item": line.name, "quantity": line.quantity}, after={"voided": qty, "reason": data.reason})
     if qty < line.quantity:
         # split: keep the remaining quantity active and record the voided part as its own line
         line.quantity -= qty
@@ -417,7 +413,7 @@ def void_item(
 # --------------------------------------------------------------------------- actions
 
 @router.post("/orders/{order_id}/send-to-kitchen", response_model=OrderOut)
-def send_to_kitchen(order_id: int, db: Session = Depends(get_db), _: User = Depends(require_roles(*FRONT_OF_HOUSE))):
+def send_to_kitchen(order_id: int, db: Session = Depends(get_db), _: User = Depends(require_permission("orders.take"))):
     order = _load_order(db, order_id, lock=True)
     _editable(order)
     if _send_to_kitchen(order) is None:
@@ -427,12 +423,18 @@ def send_to_kitchen(order_id: int, db: Session = Depends(get_db), _: User = Depe
 
 @router.post("/orders/{order_id}/discount", response_model=OrderOut)
 def apply_discount(
-    order_id: int, data: DiscountIn, db: Session = Depends(get_db), _: User = Depends(require_roles(*CASHIERS))
+    order_id: int, data: DiscountIn, db: Session = Depends(get_db), user: User = Depends(require_permission("orders.discount"))
 ):
     order = _load_order(db, order_id, lock=True)
     _editable(order)
     if data.discount_type == "percent" and data.discount_value > 100:
         raise HTTPException(status_code=400, detail="Percent discount cannot exceed 100")
+    old = {"type": order.discount_type, "value": order.discount_value}
+    new = {"type": data.discount_type, "value": data.discount_value}
+    if audit.changes(old, new)[1]:
+        shown = f"{data.discount_value}%" if data.discount_type == "percent" else f"{data.discount_value:,.2f}"
+        audit.record(db, user, "order.discount", entity_type="order", entity_id=order.id,
+                     summary=f"{order.order_no}: discount set to {shown}", before=old, after=new)
     order.discount_type = data.discount_type
     order.discount_value = data.discount_value
     return _finish(db, order)
@@ -440,7 +442,7 @@ def apply_discount(
 
 @router.post("/orders/{order_id}/transfer", response_model=OrderOut)
 def transfer_table(
-    order_id: int, data: TransferIn, db: Session = Depends(get_db), _: User = Depends(require_roles(*FRONT_OF_HOUSE))
+    order_id: int, data: TransferIn, db: Session = Depends(get_db), _: User = Depends(require_permission("orders.take"))
 ):
     order = _load_order(db, order_id, lock=True)
     _editable(order)
@@ -459,7 +461,7 @@ def transfer_table(
 
 @router.post("/orders/{order_id}/payments", response_model=OrderOut)
 def add_payment(
-    order_id: int, data: PaymentIn, db: Session = Depends(get_db), user: User = Depends(require_roles(*CASHIERS))
+    order_id: int, data: PaymentIn, db: Session = Depends(get_db), user: User = Depends(require_permission("orders.payment"))
 ):
     order = _load_order(db, order_id, lock=True)
     _editable(order)
@@ -479,7 +481,7 @@ def add_payment(
 
 @router.delete("/orders/{order_id}/payments/{payment_id}", response_model=OrderOut)
 def remove_payment(
-    order_id: int, payment_id: int, db: Session = Depends(get_db), user: User = Depends(require_roles(*CASHIERS))
+    order_id: int, payment_id: int, db: Session = Depends(get_db), user: User = Depends(require_permission("orders.payment"))
 ):
     order = _load_order(db, order_id, lock=True)
     _editable(order)
@@ -488,6 +490,9 @@ def remove_payment(
         raise HTTPException(status_code=404, detail="Payment not found")
     # cash from a shift that is already closed is handed back from the remover's own drawer
     shifts.on_payment_removed(db, p, order, user)
+    audit.record(db, user, "order.payment_delete", entity_type="order", entity_id=order.id,
+                 summary=f"{order.order_no}: removed {p.method} payment of {p.amount:,.2f}",
+                 before={"method": p.method, "amount": p.amount, "reference": p.reference})
     order.payments.remove(p)
     return _finish(db, order)
 
@@ -516,7 +521,7 @@ def _complete(db: Session, order: Order, user_id: int | None = None) -> None:
 
 @router.post("/orders/{order_id}/complete", response_model=OrderOut)
 def complete_order(
-    order_id: int, data: PayAndCloseIn | None = None, db: Session = Depends(get_db), user: User = Depends(require_roles(*CASHIERS))
+    order_id: int, data: PayAndCloseIn | None = None, db: Session = Depends(get_db), user: User = Depends(require_permission("orders.payment"))
 ):
     """Optionally take payments, then close the order. Fails if anything is still due."""
     order = _load_order(db, order_id, lock=True)
@@ -537,11 +542,14 @@ def complete_order(
 
 
 @router.post("/orders/{order_id}/cancel", response_model=OrderOut)
-def cancel_order(order_id: int, data: CancelIn, db: Session = Depends(get_db), _: User = Depends(require_roles(*CASHIERS))):
+def cancel_order(order_id: int, data: CancelIn, db: Session = Depends(get_db), user: User = Depends(require_permission("orders.cancel"))):
     order = _load_order(db, order_id, lock=True)
     _editable(order)
     if order.payments:
         raise HTTPException(status_code=400, detail="Order has payments. Remove/refund them before cancelling.")
+    audit.record(db, user, "order.cancel", entity_type="order", entity_id=order.id,
+                 summary=f"{order.order_no} cancelled ({order.total:,.2f}). Reason: {data.reason}",
+                 before={"status": order.status, "total": order.total}, after={"status": "cancelled", "reason": data.reason})
     order.status = "cancelled"
     order.cancel_reason = data.reason
     order.completed_at = now()
@@ -550,10 +558,13 @@ def cancel_order(order_id: int, data: CancelIn, db: Session = Depends(get_db), _
 
 
 @router.post("/orders/{order_id}/reopen", response_model=OrderOut)
-def reopen_order(order_id: int, db: Session = Depends(get_db), user: User = Depends(require_roles(*MANAGERS))):
+def reopen_order(order_id: int, db: Session = Depends(get_db), user: User = Depends(require_permission("orders.reopen"))):
     order = _load_order(db, order_id, lock=True)
     if order.status != "completed":
         raise HTTPException(status_code=400, detail="Only completed orders can be reopened")
+    audit.record(db, user, "order.reopen", entity_type="order", entity_id=order.id,
+                 summary=f"{order.order_no} reopened (was completed, {order.total:,.2f})",
+                 before={"status": "completed", "total": order.total}, after={"status": "open"})
     reverse_recipe_stock(db, order, user.id)
     if order.table_id:
         table = _check_table_free(db, order.table_id, exclude_order_id=order.id)
@@ -565,7 +576,7 @@ def reopen_order(order_id: int, db: Session = Depends(get_db), user: User = Depe
 
 @router.post("/orders/{order_id}/delivery-status", response_model=OrderOut)
 def set_delivery_status(
-    order_id: int, data: DeliveryStatusIn, db: Session = Depends(get_db), _: User = Depends(require_roles(*CASHIERS))
+    order_id: int, data: DeliveryStatusIn, db: Session = Depends(get_db), _: User = Depends(require_permission("orders.payment"))
 ):
     order = _load_order(db, order_id, lock=True)
     if order.order_type != "delivery":
@@ -585,7 +596,7 @@ def set_delivery_status(
 # --------------------------------------------------------------------------- kitchen display
 
 @router.get("/kitchen/tickets", response_model=list[KitchenTicket])
-def kitchen_tickets(include_ready: bool = True, db: Session = Depends(get_db), _: User = Depends(require_roles(*KITCHEN))):
+def kitchen_tickets(include_ready: bool = True, db: Session = Depends(get_db), _: User = Depends(require_permission("kitchen.view"))):
     states = ["sent", "preparing"] + (["ready"] if include_ready else [])
     rows = db.scalars(
         select(OrderItem)
@@ -616,7 +627,7 @@ def kitchen_tickets(include_ready: bool = True, db: Session = Depends(get_db), _
 
 @router.patch("/kitchen/items/{item_id}", response_model=OrderItemOut)
 def kitchen_item_status(
-    item_id: int, data: KitchenStatusIn, db: Session = Depends(get_db), _: User = Depends(require_roles(*KITCHEN))
+    item_id: int, data: KitchenStatusIn, db: Session = Depends(get_db), _: User = Depends(require_permission("kitchen.view"))
 ):
     item = get_or_404(db, OrderItem, item_id, "Order item")
     if item.status in ("new", "cancelled"):
@@ -632,7 +643,7 @@ def kitchen_ticket_status(
     kot_no: int,
     data: KitchenStatusIn,
     db: Session = Depends(get_db),
-    _: User = Depends(require_roles(*KITCHEN)),
+    _: User = Depends(require_permission("kitchen.view")),
 ):
     items = db.scalars(
         select(OrderItem).where(

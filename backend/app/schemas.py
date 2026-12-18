@@ -10,7 +10,8 @@ PosNum = Annotated[Decimal, Field(gt=0), PlainSerializer(lambda v: float(v), ret
 NonNegNum = Annotated[Decimal, Field(ge=0), PlainSerializer(lambda v: float(v), return_type=float, when_used="json")]
 
 OrderType = Literal["dine_in", "takeaway", "delivery"]
-Role = Literal["admin", "manager", "cashier", "waiter", "kitchen", "storekeeper"]
+# a key of the roles table (built-in: admin, manager, cashier, waiter, kitchen, storekeeper; admins can add more)
+Role = Annotated[str, Field(min_length=2, max_length=20, pattern=r"^[a-z][a-z0-9_]*$")]
 
 
 class ORM(BaseModel):
@@ -22,7 +23,7 @@ class ORM(BaseModel):
 class Token(BaseModel):
     access_token: str
     token_type: str = "bearer"
-    user: "UserOut"
+    user: "MeOut"
 
 
 class UserOut(ORM):
@@ -50,6 +51,11 @@ class UserUpdate(BaseModel):
     role: Role | None = None
     is_active: bool | None = None
     hourly_rate: NonNegNum | None = None
+
+
+class MeOut(UserOut):
+    role_name: str = ""
+    permissions: list[str] = []
 
 
 class PasswordChange(BaseModel):
@@ -1013,3 +1019,59 @@ class TimesheetOut(BaseModel):
 
 
 Token.model_rebuild()
+
+
+# --------------------------------------------------------------------------- roles, permissions, audit log
+
+class PermissionOut(BaseModel):
+    key: str
+    group: str
+    label: str
+    description: str
+    admin_only: bool
+
+
+class RoleOut(BaseModel):
+    key: str
+    name: str
+    description: str
+    is_system: bool
+    locked: bool  # admin: every permission, cannot be changed
+    permissions: list[str]
+    user_count: int
+
+
+class RoleCreate(BaseModel):
+    key: Role
+    name: str = Field(min_length=1, max_length=60)
+    description: str = Field(default="", max_length=255)
+    permissions: list[str] = []
+    copy_from: str | None = None  # start from another role's permissions
+
+
+class RoleUpdate(BaseModel):
+    name: str | None = Field(default=None, min_length=1, max_length=60)
+    description: str | None = Field(default=None, max_length=255)
+    permissions: list[str] | None = None
+
+
+class AuditOut(ORM):
+    id: int
+    created_at: datetime
+    user_id: int | None
+    user_name: str
+    user_role: str
+    action: str
+    action_label: str = ""
+    entity_type: str
+    entity_id: str
+    summary: str
+    before: dict | None = None
+    after: dict | None = None
+    source: str
+    agent: str
+
+
+class AuditPage(BaseModel):
+    total: int
+    items: list[AuditOut]
