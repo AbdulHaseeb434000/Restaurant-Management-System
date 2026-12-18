@@ -23,13 +23,14 @@ import {
 import Link from "next/link";
 import { useRouter, useSearchParams } from "next/navigation";
 import { Suspense, useCallback, useEffect, useMemo, useRef, useState } from "react";
+import ModifierPicker, { groupsForItem, ModifierLines, type PickedModifiers } from "@/components/ModifierPicker";
 import PaymentModal from "@/components/PaymentModal";
 import { Badge, Field, Modal, NumberStepper, PromptDialog, Spinner, StatusBadge, useConfirm, usePageTitle, useToast } from "@/components/ui";
 import { api } from "@/lib/api";
 import { useAuth } from "@/lib/auth";
 import { minutesSince, money, ORDER_TYPE_LABEL } from "@/lib/format";
 import { useApi } from "@/lib/hooks";
-import type { CashShift, Customer, DiningTable, MenuCategory, MenuItem, Order, OrderItem, OrderListItem, OrderType } from "@/lib/types";
+import type { CashShift, Customer, DiningTable, MenuCategory, MenuItem, ModifierGroup, Order, OrderItem, OrderListItem, OrderType } from "@/lib/types";
 
 interface DraftLine {
   key: string;
@@ -38,7 +39,12 @@ interface DraftLine {
   price: number;
   quantity: number;
   notes: string;
+  /** Chosen modifier options (size, add-ons...); price already includes their up-charges. */
+  option_ids: number[];
+  mods: PickedModifiers["labels"];
 }
+
+const sameOptions = (a: number[], b: number[]) => a.length === b.length && [...a].sort().join(",") === [...b].sort().join(",");
 
 const round2 = (n: number) => Math.round(n * 100) / 100;
 
@@ -87,6 +93,9 @@ function POS() {
 
   const { data: categories } = useApi<MenuCategory[]>("/menu/categories");
   const { data: menu } = useApi<MenuItem[]>("/menu/items");
+  const { data: modGroups } = useApi<ModifierGroup[]>("/menu/modifier-groups");
+  const [picking, setPicking] = useState<MenuItem | null>(null);
+  const pickingGroups = useMemo(() => (picking ? groupsForItem(picking, modGroups) : []), [picking, modGroups]);
   const { data: tables, reload: reloadTables } = useApi<DiningTable[]>("/tables");
   const { data: openOrders, reload: reloadOpen } = useApi<OrderListItem[]>("/orders", { status: "open", limit: 200 }, { refreshMs: 20000 });
   const { data: myShift } = useApi<CashShift | null>(canCash ? "/shifts/current" : null, undefined, { refreshMs: 60000 });
@@ -186,11 +195,31 @@ function POS() {
       toast(`${m.name} is unavailable`, "error");
       return;
     }
+    if (m.modifier_group_ids?.length && !modGroups) {
+      toast("Loading item options, try again in a moment", "info");
+      return;
+    }
+    if (groupsForItem(m, modGroups).length) {
+      setPicking(m); // ask for size / add-ons / spice level first
+      return;
+    }
     setDraft((d) => {
-      const idx = d.findIndex((l) => l.menu_item_id === m.id && !l.notes);
+      const idx = d.findIndex((l) => l.menu_item_id === m.id && !l.notes && !l.option_ids.length);
       if (idx >= 0) return d.map((l, i) => (i === idx ? { ...l, quantity: l.quantity + 1 } : l));
-      return [...d, { key: `${m.id}-${Date.now()}`, menu_item_id: m.id, name: m.name, price: m.price, quantity: 1, notes: "" }];
+      return [...d, { key: `${m.id}-${Date.now()}`, menu_item_id: m.id, name: m.name, price: m.price, quantity: 1, notes: "", option_ids: [], mods: [] }];
     });
+  };
+
+  const addPicked = (m: MenuItem, p: PickedModifiers) => {
+    setDraft((d) => {
+      const idx = d.findIndex((l) => l.menu_item_id === m.id && l.notes === p.notes && sameOptions(l.option_ids, p.option_ids));
+      if (idx >= 0) return d.map((l, i) => (i === idx ? { ...l, quantity: l.quantity + p.quantity } : l));
+      return [
+        ...d,
+        { key: `${m.id}-${Date.now()}`, menu_item_id: m.id, name: m.name, price: round2(m.price + p.extra), quantity: p.quantity, notes: p.notes, option_ids: p.option_ids, mods: p.labels },
+      ];
+    });
+    setPicking(null);
   };
 
   const changeDraftQty = (key: string, delta: number) =>
@@ -212,7 +241,8 @@ function POS() {
     }
   };
 
-  const draftPayload = () => draft.map((l) => ({ menu_item_id: l.menu_item_id, quantity: l.quantity, notes: l.notes }));
+  const draftPayload = () =>
+    draft.map((l) => ({ menu_item_id: l.menu_item_id, quantity: l.quantity, notes: l.notes, modifier_option_ids: l.option_ids }));
 
   /** Persist draft lines (creating the order if needed). Returns the saved order. */
   const save = async (sendToKitchen: boolean): Promise<Order | null> => {
@@ -475,6 +505,7 @@ function POS() {
                   <div className={clsx("text-sm font-medium", l.status === "cancelled" && "line-through")}>
                     {l.quantity} × {l.name}
                   </div>
+                  <ModifierLines modifiers={l.modifiers} showPrice className="text-slate-600" />
                   <div className="flex flex-wrap items-center gap-1.5 text-xs text-slate-500">
                     <StatusBadge status={l.status} />
                     {l.kot_no && <span>KOT #{l.kot_no}</span>}
@@ -527,6 +558,7 @@ function POS() {
                   <div className="text-sm font-medium">
                     {l.quantity} × {l.name}
                   </div>
+                  <ModifierLines modifiers={l.mods} showPrice className="text-slate-600" />
                   <div className="flex items-center gap-1.5 text-xs text-slate-500">
                     <Badge color="orange">NOT SAVED</Badge>
                     {l.notes && <span className="italic">“{l.notes}”</span>}
@@ -798,6 +830,12 @@ function POS() {
           const o = await run(() => api.post<Order>(`/orders/${order!.id}/items/${voidLine!.id}/void`, { reason, quantity }), "Item voided");
           if (o) setVoidLine(null);
         }}
+      />
+      <ModifierPicker
+        item={picking}
+        groups={pickingGroups}
+        onClose={() => setPicking(null)}
+        onAdd={(p) => picking && addPicked(picking, p)}
       />
       <NoteDialog
         line={noteLine}

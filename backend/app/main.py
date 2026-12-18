@@ -27,6 +27,7 @@ from .routers import (
     staff,
     tables,
 )
+from .routers import modifiers
 from .routers import settings as settings_router
 from .seed import seed
 
@@ -67,7 +68,7 @@ app.add_middleware(
     allow_headers=["*"],
 )
 
-for r in (auth, roles, audit_log, analyst, backup, settings_router, menu, tables, customers, orders, inventory, purchase_orders, proposals, shifts, staff, expenses, reports):
+for r in (auth, roles, audit_log, analyst, backup, settings_router, menu, modifiers, tables, customers, orders, inventory, purchase_orders, proposals, shifts, staff, expenses, reports):
     app.include_router(r.router)
 
 

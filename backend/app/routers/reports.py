@@ -30,6 +30,7 @@ from ..models import (
     MenuItem,
     Order,
     OrderItem,
+    OrderItemModifier,
     Payment,
     Purchase,
     PurchaseItem,
@@ -193,6 +194,7 @@ def _item_sales_rows(c: Ctx, group_by_category: bool):
         func.sum(OrderItem.quantity),
         func.sum(OrderItem.line_total),
         func.count(func.distinct(OrderItem.order_id)),
+        func.sum(OrderItem.modifier_total * OrderItem.quantity),
     ).join(Order, Order.id == OrderItem.order_id).where(c.completed(), OrderItem.status != "cancelled")
     if group_by_category:
         q = q.group_by(OrderItem.category_name)
@@ -201,13 +203,16 @@ def _item_sales_rows(c: Ctx, group_by_category: bool):
     return c.db.execute(q.order_by(func.sum(OrderItem.line_total).desc())).all()
 
 
-@report("item-sales", "Item-wise Sales", "Sales", "Quantity sold and revenue per menu item, ranked by revenue.")
+@report("item-sales", "Item-wise Sales", "Sales",
+        "Quantity sold and revenue per menu item, ranked by revenue. Revenue includes the item's modifier "
+        "up-charges (add-ons, sizes), which are also shown on their own.")
 def item_sales(c: Ctx):
     rows = _item_sales_rows(c, False)
     grand = sum(num(r[3]) for r in rows) or 1
     data = [
         {"rank": idx + 1, "item": r[0], "category": r[1], "qty": int(r[2]), "orders": r[4],
-         "revenue": num(r[3]), "avg_price": round(num(r[3]) / r[2], 2) if r[2] else 0,
+         "revenue": num(r[3]), "modifier_revenue": num(r[5]),
+         "avg_price": round(num(r[3]) / r[2], 2) if r[2] else 0,
          "share": round(num(r[3]) * 100 / grand, 2)}
         for idx, r in enumerate(rows)
     ]
@@ -218,6 +223,7 @@ def item_sales(c: Ctx):
         col("qty", "Qty Sold", "number", True),
         col("orders", "Orders", "number"),
         col("avg_price", "Avg Price", "money"),
+        col("modifier_revenue", "Of Which Modifiers", "money", True),
         col("revenue", "Revenue", "money", True),
         col("share", "Share %", "percent"),
     ]
@@ -243,6 +249,39 @@ def category_sales(c: Ctx):
     ]
     return {"columns": columns, "rows": data, "totals": _with_totals(columns, data),
             "chart": {"type": "pie", "x": "category", "y": ["revenue"]}}
+
+
+@report("modifier-sales", "Modifier Sales", "Sales",
+        "How often each modifier option (size, add-on, spice level) was chosen and the up-charge revenue it "
+        "brought in. This revenue is already part of Item-wise Sales.")
+def modifier_sales(c: Ctx):
+    rows = c.db.execute(
+        select(
+            OrderItemModifier.group_name, OrderItemModifier.option_name,
+            func.sum(OrderItem.quantity), func.sum(OrderItemModifier.price * OrderItem.quantity),
+            func.count(func.distinct(OrderItem.order_id)),
+        )
+        .join(OrderItem, OrderItem.id == OrderItemModifier.order_item_id)
+        .join(Order, Order.id == OrderItem.order_id)
+        .where(c.completed(), OrderItem.status != "cancelled")
+        .group_by(OrderItemModifier.group_name, OrderItemModifier.option_name)
+        .order_by(OrderItemModifier.group_name, func.sum(OrderItem.quantity).desc())
+    ).all()
+    data = [
+        {"group": g, "option": o, "qty": int(q or 0), "orders": n, "revenue": num(r),
+         "avg_charge": round(num(r) / q, 2) if q else 0}
+        for g, o, q, r, n in rows
+    ]
+    columns = [
+        col("group", "Modifier Group"),
+        col("option", "Option"),
+        col("qty", "Times Chosen", "number", True),
+        col("orders", "Orders", "number"),
+        col("avg_charge", "Up-charge", "money"),
+        col("revenue", "Up-charge Revenue", "money", True),
+    ]
+    return {"columns": columns, "rows": data, "totals": _with_totals(columns, data),
+            "chart": {"type": "bar", "x": "option", "y": ["qty"], "limit": 15}}
 
 
 @report("hourly-sales", "Hourly Sales (Peak Hours)", "Sales", "Orders and revenue by hour of day to find peak hours.")
@@ -811,7 +850,7 @@ def menu_costing(c: Ctx):
 
 
 @report("ingredient-variance", "Ingredient Usage Variance", "Inventory",
-        "Expected ingredient use (dishes sold x recipes) against what was issued to the kitchen and what recipes deducted. Large gaps point to waste, over-portioning or theft.")
+        "Expected ingredient use (dishes sold x recipes, plus add-on ingredients) against what was issued to the kitchen and what recipes deducted. Large gaps point to waste, over-portioning or theft.")
 def ingredient_variance(c: Ctx):
     expected = {
         r[0]: num(r[1])
@@ -823,6 +862,15 @@ def ingredient_variance(c: Ctx):
             .group_by(RecipeLine.inventory_item_id)
         )
     }
+    # add-ons (modifiers) that use an ingredient, e.g. extra cheese
+    for inv_id, qty in c.db.execute(
+        select(OrderItemModifier.inventory_item_id, func.sum(OrderItemModifier.stock_qty * OrderItem.quantity))
+        .join(OrderItem, OrderItem.id == OrderItemModifier.order_item_id)
+        .join(Order, Order.id == OrderItem.order_id)
+        .where(c.completed(), OrderItem.status != "cancelled", OrderItemModifier.inventory_item_id.is_not(None))
+        .group_by(OrderItemModifier.inventory_item_id)
+    ):
+        expected[inv_id] = expected.get(inv_id, 0.0) + num(qty)
     def by_type(types):
         return {
             r[0]: -num(r[1]) if types[0].startswith("sale") else num(r[1])

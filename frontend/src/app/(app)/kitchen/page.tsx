@@ -3,6 +3,7 @@
 import clsx from "clsx";
 import { Ban, BellOff, BellRing, CheckCheck, Flame, HandPlatter, Maximize, RefreshCw } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
+import { ModifierLines } from "@/components/ModifierPicker";
 import { Empty, ErrorBox, Modal, PageHeader, Spinner, StatusBadge, Toggle, useToast } from "@/components/ui";
 import { api } from "@/lib/api";
 import { minutesSince, ORDER_TYPE_LABEL, timeOnly } from "@/lib/format";
@@ -128,6 +129,7 @@ export default function KitchenPage() {
                         <span className="text-lg font-bold">{i.quantity}×</span>
                         <span className="flex-1">
                           <span className={clsx("font-medium", i.status === "ready" && "text-emerald-700")}>{i.name}</span>
+                          <ModifierLines modifiers={i.modifiers} className="block text-xs font-semibold text-slate-700" />
                           {i.notes && <span className="block text-xs font-semibold text-red-600">** {i.notes}</span>}
                         </span>
                         <StatusBadge status={i.status} />

@@ -85,6 +85,41 @@ export interface MenuItem {
   available_dine_in: boolean;
   available_takeaway: boolean;
   available_delivery: boolean;
+  /** Modifier groups offered with this item, in display order. */
+  modifier_group_ids: number[];
+}
+
+export interface ModifierOption {
+  id: number;
+  name: string;
+  /** Up-charge per portion. */
+  price: number;
+  inventory_item_id: number | null;
+  inventory_item_name: string | null;
+  stock_qty: number;
+  is_default: boolean;
+  is_available: boolean;
+  sort_order: number;
+}
+
+export interface ModifierGroup {
+  id: number;
+  name: string;
+  min_select: number;
+  /** 0 = no upper limit. */
+  max_select: number;
+  sort_order: number;
+  is_active: boolean;
+  item_count: number;
+  options: ModifierOption[];
+}
+
+export interface OrderItemModifier {
+  id: number;
+  option_id: number | null;
+  group_name: string;
+  option_name: string;
+  price: number;
 }
 
 export interface Area {
@@ -132,6 +167,9 @@ export interface OrderItem {
   sent_at: string | null;
   cancel_reason: string;
   created_at: string;
+  /** Per-portion up-charge of the chosen modifiers (already in unit_price). */
+  modifier_total: number;
+  modifiers: OrderItemModifier[];
 }
 
 export interface Payment {

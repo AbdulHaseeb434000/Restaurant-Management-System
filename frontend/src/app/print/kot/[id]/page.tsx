@@ -2,6 +2,7 @@
 
 import { useParams, useSearchParams } from "next/navigation";
 import { Suspense, useEffect } from "react";
+import { ModifierLines } from "@/components/ModifierPicker";
 import { Spinner } from "@/components/ui";
 import { useAuth } from "@/lib/auth";
 import { dateTime, ORDER_TYPE_LABEL } from "@/lib/format";
@@ -55,6 +56,7 @@ function Kot() {
         <div key={i.id} className={`mb-1 ${i.status === "cancelled" ? "line-through" : ""}`}>
           <span className="text-base font-bold">{i.quantity} × </span>
           {i.name}
+          <ModifierLines modifiers={i.modifiers} className="pl-5 text-[12px] font-bold" />
           {i.notes && <div className="pl-5 text-[12px]">** {i.notes}</div>}
         </div>
       ))}

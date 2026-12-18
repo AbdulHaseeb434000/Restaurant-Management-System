@@ -5,7 +5,7 @@ from fastapi import APIRouter, Depends, HTTPException
 from sqlalchemy import func, or_, select
 from sqlalchemy.orm import Session, joinedload, selectinload
 
-from .. import audit, shifts
+from .. import audit, modifiers, shifts
 from ..database import get_db
 from ..models import Customer, DiningTable, MenuItem, Order, OrderItem, Payment, User
 from ..schemas import (
@@ -50,7 +50,7 @@ def _load_order(db: Session, order_id: int, lock: bool = False) -> Order:
         select(Order)
         .where(Order.id == order_id)
         .options(
-            selectinload(Order.items),
+            selectinload(Order.items).selectinload(OrderItem.modifiers),
             selectinload(Order.payments),
             joinedload(Order.table),
             joinedload(Order.created_by),
@@ -107,12 +107,18 @@ def _add_lines(db: Session, order: Order, lines: list[OrderItemIn]) -> None:
                 status_code=400, detail=f"'{mi.name}' is not offered for {order.order_type.replace('_', ' ')}"
             )
         notes = line.notes.strip()
-        # merge into an identical, not-yet-sent line
+        chosen = modifiers.resolve_selection(db, mi, line.modifier_option_ids)
+        mod_total = q2(sum((Decimal(o.price) for o in chosen), Decimal(0)))
+        unit_price = q2(Decimal(mi.price) + mod_total)
+        key = modifiers.selection_key(o.id for o in chosen)
+        # merge into an identical, not-yet-sent line (same item, note, price and modifiers)
         existing = next(
             (
                 i
                 for i in order.items
-                if i.menu_item_id == mi.id and i.status == "new" and i.notes == notes and i.unit_price == mi.price
+                if i.menu_item_id == mi.id and i.status == "new" and i.notes == notes and i.unit_price == unit_price
+                and len(i.modifiers) == len(chosen) and all(m.option_id is not None for m in i.modifiers)
+                and modifiers.selection_key(m.option_id for m in i.modifiers) == key
             ),
             None,
         )
@@ -126,10 +132,12 @@ def _add_lines(db: Session, order: Order, lines: list[OrderItemIn]) -> None:
                     name=mi.name,
                     category_name=mi.category.name if mi.category else "",
                     quantity=line.quantity,
-                    unit_price=mi.price,
-                    line_total=q2(mi.price * line.quantity),
+                    unit_price=unit_price,
+                    modifier_total=mod_total,
+                    line_total=q2(unit_price * line.quantity),
                     notes=notes,
                     status="new",
+                    modifiers=modifiers.snapshot(chosen),
                 )
             )
 
@@ -393,6 +401,7 @@ def void_item(
                 menu_item_id=line.menu_item_id, name=line.name, category_name=line.category_name, quantity=qty,
                 unit_price=line.unit_price, line_total=q2(line.unit_price * qty), notes=line.notes,
                 status="cancelled", kot_no=line.kot_no, sent_at=line.sent_at, cancel_reason=data.reason,
+                modifier_total=line.modifier_total, modifiers=modifiers.copy_modifiers(line),
             )
         )
     else:
@@ -593,7 +602,7 @@ def kitchen_tickets(include_ready: bool = True, db: Session = Depends(get_db), _
         select(OrderItem)
         .join(OrderItem.order)
         .where(OrderItem.status.in_(states), Order.status != "cancelled")
-        .options(joinedload(OrderItem.order).joinedload(Order.table))
+        .options(joinedload(OrderItem.order).joinedload(Order.table), selectinload(OrderItem.modifiers))
         .order_by(OrderItem.sent_at, OrderItem.id)
     ).all()
     tickets: dict[tuple[int, int], KitchenTicket] = {}
