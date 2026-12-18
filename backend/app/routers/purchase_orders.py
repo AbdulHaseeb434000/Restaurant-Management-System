@@ -16,7 +16,7 @@ from fastapi import APIRouter, Depends, HTTPException
 from sqlalchemy import select
 from sqlalchemy.orm import Session, joinedload, selectinload
 
-from .. import purchasing
+from .. import audit, purchasing
 from ..database import get_db
 from ..models import InventoryItem, PurchaseOrder, PurchaseOrderItem, User
 from ..schemas import (
@@ -29,14 +29,14 @@ from ..schemas import (
     PurchaseOut,
     ReorderSuggestionOut,
 )
-from ..security import MANAGERS, STORE, require_roles
+from ..security import has_perm, require_permission
 from .inventory import get_purchase
 
 router = APIRouter(prefix="/api/inventory/purchase-orders", tags=["purchase orders"])
 
-po_reader = require_roles(*STORE, "kitchen")
-po_writer = require_roles(*STORE)
-po_manager = require_roles(*MANAGERS)
+po_reader = require_permission("purchase_orders.view", "purchase_orders.edit", "purchase_orders.approve")
+po_writer = require_permission("purchase_orders.edit")
+po_manager = require_permission("purchase_orders.approve")
 
 
 def po_out(po: PurchaseOrder) -> PurchaseOrderOut:
@@ -140,7 +140,10 @@ def update_purchase_order(po_id: int, data: PurchaseOrderIn, db: Session = Depen
 
 @router.post("/{po_id}/approve", response_model=PurchaseOrderOut)
 def approve_purchase_order(po_id: int, db: Session = Depends(get_db), user: User = Depends(po_manager)):
-    purchasing.approve_purchase_order(db, _load(db, po_id), user.id)
+    po = _load(db, po_id)
+    purchasing.approve_purchase_order(db, po, user.id)
+    audit.record(db, user, "purchase_order.approve", entity_type="purchase_order", entity_id=po.id,
+                 summary=f"Approved {po.po_no} ({po.total:,.2f})", after={"status": po.status, "total": po.total})
     db.commit()
     return _fresh(db, po_id)
 
@@ -164,9 +167,13 @@ def receive_purchase_order(po_id: int, data: POReceiveIn, db: Session = Depends(
 @router.post("/{po_id}/cancel", response_model=PurchaseOrderOut)
 def cancel_purchase_order(po_id: int, data: CancelIn, db: Session = Depends(get_db), user: User = Depends(po_writer)):
     po = _load(db, po_id)
-    if po.status != "draft" and user.role not in ("admin", *MANAGERS):
+    if po.status != "draft" and not has_perm(user, "purchase_orders.approve"):
         raise HTTPException(status_code=403, detail="Only a manager can cancel an approved purchase order")
+    was = po.status
     purchasing.cancel_purchase_order(db, po, data.reason)
+    audit.record(db, user, "purchase_order.cancel", entity_type="purchase_order", entity_id=po.id,
+                 summary=f"Cancelled {po.po_no} (was {was}). Reason: {data.reason}",
+                 before={"status": was}, after={"status": po.status, "reason": data.reason})
     db.commit()
     return _fresh(db, po_id)
 

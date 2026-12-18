@@ -1,6 +1,7 @@
 "use client";
 
 import { Pencil, Plus } from "lucide-react";
+import Link from "next/link";
 import { useState } from "react";
 import { AsyncButton, Badge, Empty, ErrorBox, Field, Modal, PageHeader, Spinner, Toggle, useToast } from "@/components/ui";
 import ExportButton from "@/components/ExportButton";
@@ -8,22 +9,16 @@ import { api } from "@/lib/api";
 import { dateOnly, money } from "@/lib/format";
 import { usersSheets } from "@/lib/exports";
 import { useApi } from "@/lib/hooks";
-import type { Role, User } from "@/lib/types";
+import type { Role, RoleInfo, User } from "@/lib/types";
 
-const ROLES: { key: Role; desc: string }[] = [
-  { key: "admin", desc: "Everything incl. users" },
-  { key: "manager", desc: "All operations, menu, inventory, reports, settings" },
-  { key: "cashier", desc: "POS, payments, discounts, deliveries, dashboard" },
-  { key: "waiter", desc: "Take & modify orders, tables, KDS" },
-  { key: "kitchen", desc: "Kitchen display, kitchen stock adjustments" },
-  { key: "storekeeper", desc: "Inventory: items, purchases, issues, adjustments" },
-];
 
 type Form = { id?: number; username: string; full_name: string; password: string; role: Role; is_active: boolean; hourly_rate: string };
 
 export default function UsersPage() {
   const toast = useToast();
   const { data, error, reload } = useApi<User[]>("/users");
+  const { data: roles } = useApi<RoleInfo[]>("/roles");
+  const roleName = (key: string) => roles?.find((r) => r.key === key)?.name ?? key;
   const [form, setForm] = useState<Form | null>(null);
 
   const save = async () => {
@@ -55,7 +50,7 @@ export default function UsersPage() {
                 <tr key={u.id}>
                   <td className="font-medium">{u.username}</td>
                   <td>{u.full_name}</td>
-                  <td className="capitalize">{u.role}</td>
+                  <td>{roleName(u.role)}</td>
                   <td className="text-right">{u.hourly_rate ? money(u.hourly_rate) : <span className="text-slate-400">-</span>}</td>
                   <td>{u.is_active ? <Badge color="green">ACTIVE</Badge> : <Badge color="red">DISABLED</Badge>}</td>
                   <td>{dateOnly(u.created_at)}</td>
@@ -66,11 +61,12 @@ export default function UsersPage() {
           </table>
         )}
       </div>
-      <div className="card mt-4 p-4">
-        <h3 className="mb-2 font-semibold">Role permissions</h3>
-        <ul className="grid gap-1 text-sm sm:grid-cols-2">
-          {ROLES.map((r) => <li key={r.key}><b className="capitalize">{r.key}</b> - <span className="text-slate-600">{r.desc}</span></li>)}
+      <div className="card mt-4 p-4 text-sm">
+        <h3 className="mb-2 font-semibold">Roles</h3>
+        <ul className="grid gap-1 sm:grid-cols-2">
+          {(roles ?? []).map((r) => <li key={r.key}><b>{r.name}</b> - <span className="text-slate-600">{r.description || `${r.permissions.length} permissions`}</span></li>)}
         </ul>
+        <Link href="/roles" className="mt-3 inline-block font-medium text-brand-700 hover:underline">Change what each role can do</Link>
       </div>
       <Modal open={!!form} onClose={() => setForm(null)} title={form?.id ? "Edit user" : "Add user"} footer={<AsyncButton onClick={save}>Save</AsyncButton>}>
         {form && (
@@ -80,7 +76,7 @@ export default function UsersPage() {
             <Field label={form.id ? "New password (leave blank to keep)" : "Password (min 6 chars)"}><input className="input" type="password" value={form.password} onChange={(e) => setForm({ ...form, password: e.target.value })} /></Field>
             <Field label="Role">
               <select className="input" value={form.role} onChange={(e) => setForm({ ...form, role: e.target.value as Role })}>
-                {ROLES.map((r) => <option key={r.key} value={r.key}>{r.key}</option>)}
+                {(roles ?? []).map((r) => <option key={r.key} value={r.key}>{r.name}</option>)}
               </select>
             </Field>
             <Field label="Hourly rate (for labour cost estimates, optional)"><input className="input" type="number" min={0} step="0.01" value={form.hourly_rate} onChange={(e) => setForm({ ...form, hourly_rate: e.target.value })} /></Field>

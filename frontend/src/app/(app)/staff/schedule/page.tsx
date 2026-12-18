@@ -42,8 +42,8 @@ type Form = {
 };
 
 export default function SchedulePage() {
-  const { hasRole, user } = useAuth();
-  const isManager = hasRole("manager");
+  const { can, user } = useAuth();
+  const isManager = can("staff.manage");
   const toast = useToast();
   const confirm = useConfirm();
   const [week, setWeek] = useState(() => monday(new Date()));

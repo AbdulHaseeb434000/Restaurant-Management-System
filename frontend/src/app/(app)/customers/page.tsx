@@ -16,7 +16,7 @@ const EMPTY = { name: "", phone: "", email: "", address: "", notes: "" };
 export default function CustomersPage() {
   const toast = useToast();
   const confirm = useConfirm();
-  const { hasRole } = useAuth();
+  const { can } = useAuth();
   const [search, setSearch] = useState("");
   const { data, error, reload } = useApi<Customer[]>("/customers", { search, limit: 500 });
   const [edit, setEdit] = useState<(typeof EMPTY & { id?: number }) | null>(null);
@@ -68,7 +68,7 @@ export default function CustomersPage() {
                   <td>{dateOnly(c.created_at)}</td>
                   <td className="whitespace-nowrap text-right">
                     <button className="btn-ghost btn-sm" onClick={() => setEdit({ id: c.id, name: c.name, phone: c.phone, email: c.email, address: c.address, notes: c.notes })} aria-label="Edit"><Pencil size={14} /></button>
-                    {hasRole("manager") && <button className="btn-ghost btn-sm text-red-600" onClick={() => remove(c)} aria-label="Delete"><Trash2 size={14} /></button>}
+                    {can("customers.delete") && <button className="btn-ghost btn-sm text-red-600" onClick={() => remove(c)} aria-label="Delete"><Trash2 size={14} /></button>}
                   </td>
                 </tr>
               ))}

@@ -55,8 +55,8 @@ function POS() {
   const router = useRouter();
   const toast = useToast();
   const confirm = useConfirm();
-  const { settings, hasRole } = useAuth();
-  const canCash = hasRole("manager", "cashier");
+  const { settings, can } = useAuth();
+  const canCash = can("orders.payment");
 
   const orderId = params.get("order");
   const [order, setOrder] = useState<Order | null>(null);

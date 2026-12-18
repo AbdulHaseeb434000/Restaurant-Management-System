@@ -6,6 +6,7 @@ from sqlalchemy import func, or_, select
 from sqlalchemy.orm import Session, joinedload, selectinload
 
 from ..database import get_db
+from .. import audit
 from ..models import (
     InventoryItem,
     ItemCategory,
@@ -42,15 +43,15 @@ from ..schemas import (
     UnitIn,
     UnitOut,
 )
-from ..security import STORE, get_current_user, require_roles
+from ..security import get_current_user, has_perm, require_permission
 from ..purchasing import ReceiptLine, cancel_purchase as cancel_purchase_service, line_flags, lock_item, record_purchase
 from ..services import apply_purchase_cost, move_stock
 from ..utils import commit_or_409, get_or_404, q2
 
 router = APIRouter(prefix="/api/inventory", tags=["inventory"])
 
-store_user = require_roles(*STORE)
-store_reader = require_roles(*STORE, "kitchen")
+store_user = require_permission("inventory.manage")
+store_reader = require_permission("inventory.view", "inventory.manage")
 
 
 # --------------------------------------------------------------------------- units & categories
@@ -459,14 +460,16 @@ def list_adjustments(
 
 @router.post("/adjustments", response_model=AdjustmentOut, status_code=201)
 def create_adjustment(
-    data: AdjustmentIn, db: Session = Depends(get_db), user: User = Depends(require_roles(*STORE, "kitchen"))
+    data: AdjustmentIn,
+    db: Session = Depends(get_db),
+    user: User = Depends(require_permission("inventory.adjust_kitchen", "inventory.adjust_store")),
 ):
     if data.quantity == 0:
         raise HTTPException(status_code=400, detail="Quantity cannot be zero")
     if data.reason in ("wastage", "damage", "consumption") and data.quantity > 0:
         raise HTTPException(status_code=400, detail=f"{data.reason.title()} must be a negative quantity")
-    if user.role == "kitchen" and data.location != "kitchen":
-        raise HTTPException(status_code=403, detail="Kitchen staff can only adjust kitchen stock")
+    if data.location != "kitchen" and not has_perm(user, "inventory.adjust_store"):
+        raise HTTPException(status_code=403, detail="You can only adjust kitchen stock")
     item = _lock_item(db, data.item_id)
     if data.quantity > 0 and data.unit_cost is not None and data.unit_cost > 0:
         apply_purchase_cost(item, data.quantity, data.unit_cost)
@@ -489,6 +492,11 @@ def create_adjustment(
         unit_cost=cost, ref_type="adjustment", ref_id=adj.id, ref_no=f"ADJ-{adj.id:06d}",
         notes=f"{data.reason}: {data.notes}".strip(": "), user_id=user.id,
     )
+    audit.record(db, user, "stock.adjustment", entity_type="stock_adjustment", entity_id=adj.id,
+                 summary=f"ADJ-{adj.id:06d} {item.name} {data.quantity:+} {data.reason} in {data.location}"
+                         f" (value {adj.value:,.2f})" + (f": {data.notes}" if data.notes else ""),
+                 after={"item": item.name, "location": data.location, "reason": data.reason,
+                        "quantity": data.quantity, "value": adj.value})
     db.commit()
     db.refresh(adj)
     return adjustment_out(adj)
