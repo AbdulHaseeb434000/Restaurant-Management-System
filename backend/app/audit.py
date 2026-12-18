@@ -31,6 +31,8 @@ ACTIONS: dict[str, str] = {
     "order.cancel": "Order cancelled",
     "order.reopen": "Order reopened",
     "order.payment_delete": "Payment removed",
+    "reservation.cancel": "Reservation cancelled",
+    "reservation.no_show": "Reservation marked no-show",
     "stock.adjustment": "Stock adjusted",
     "purchase_order.approve": "Purchase order approved",
     "purchase_order.cancel": "Purchase order cancelled",

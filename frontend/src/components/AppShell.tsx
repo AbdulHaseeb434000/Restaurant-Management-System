@@ -4,6 +4,7 @@ import clsx from "clsx";
 import {
   AlarmClock,
   Banknote,
+  BookMarked,
   BarChart3,
   Bike,
   BookOpen,
@@ -56,6 +57,7 @@ const NAV: { section: string; items: NavItem[] }[] = [
       { href: "/", label: "Dashboard", icon: LayoutDashboard, roles: ["manager", "cashier"] },
       { href: "/pos", label: "POS", icon: ShoppingCart, roles: ["manager", "cashier", "waiter"] },
       { href: "/tables", label: "Tables", icon: LayoutGrid, roles: ["manager", "cashier", "waiter"] },
+      { href: "/reservations", label: "Reservations", icon: BookMarked, roles: ["manager", "cashier", "waiter"] },
       { href: "/orders", label: "Orders", icon: Receipt, roles: ["manager", "cashier", "waiter"] },
       { href: "/kitchen", label: "Kitchen Display", icon: ChefHat, roles: ["manager", "kitchen", "cashier", "waiter"] },
       { href: "/deliveries", label: "Deliveries", icon: Bike, roles: ["manager", "cashier"] },
@@ -118,6 +120,7 @@ const NAV_PERMS: Record<string, string[]> = {
   "/": ["dashboard.view"],
   "/pos": ["orders.take"],
   "/tables": ["orders.take", "tables.status", "tables.manage"],
+  "/reservations": ["reservations.manage"],
   "/orders": ["orders.take", "orders.payment"],
   "/kitchen": ["kitchen.view"],
   "/deliveries": ["orders.payment"],

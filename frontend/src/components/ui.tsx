@@ -341,6 +341,10 @@ const STATUS_COLOR: Record<string, keyof typeof BADGE_COLORS> = {
   partially_received: "yellow",
   closed: "orange",
   reviewed: "green",
+  booked: "blue",
+  seated: "green",
+  no_show: "red",
+  waiting: "yellow",
   LOW: "red",
   OK: "green",
 };

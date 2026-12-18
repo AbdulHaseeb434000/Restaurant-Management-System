@@ -139,6 +139,10 @@ export interface DiningTable {
   open_order_no: string | null;
   open_order_total: number | null;
   open_since: string | null;
+  next_reservation_id?: number | null;
+  next_reservation_at?: string | null;
+  next_reservation_name?: string | null;
+  next_reservation_party?: number | null;
 }
 
 export interface Customer {
@@ -650,6 +654,70 @@ export interface Timesheet {
   overtime_hours: number;
   estimated_cost: number | null;
   no_show_shifts: { id: number; user_id: number; user_name: string; shift_date: string; start_at: string; end_at: string; position: string }[];
+}
+
+// --------------------------------------------------------------------------- reservations / waitlist
+
+export type ReservationStatus = "booked" | "seated" | "cancelled" | "no_show";
+
+export interface Reservation {
+  id: number;
+  reservation_no: string;
+  customer_id: number | null;
+  guest_name: string;
+  guest_phone: string;
+  party_size: number;
+  reserved_at: string;
+  end_at: string | null;
+  duration_minutes: number;
+  table_id: number | null;
+  table_name: string | null;
+  special_requests: string;
+  status: ReservationStatus;
+  late: boolean;
+  order_id: number | null;
+  order_no: string | null;
+  seated_at: string | null;
+  cancelled_at: string | null;
+  cancel_reason: string;
+  created_at: string;
+}
+
+export interface TableAvailability {
+  table_id: number;
+  name: string;
+  area_name: string | null;
+  capacity: number;
+  fits: boolean;
+  free: boolean;
+  conflict: string | null;
+}
+
+export interface WaitlistEntry {
+  id: number;
+  guest_name: string;
+  guest_phone: string;
+  party_size: number;
+  quoted_wait_minutes: number | null;
+  notes: string;
+  status: "waiting" | "seated" | "no_show" | "cancelled";
+  table_id: number | null;
+  table_name: string | null;
+  order_id: number | null;
+  order_no: string | null;
+  seated_at: string | null;
+  removed_at: string | null;
+  created_at: string;
+  position: number | null;
+  waited_minutes: number;
+  estimated_wait_minutes: number | null;
+  suggested_table_id: number | null;
+  suggested_table_name: string | null;
+}
+
+export interface WaitlistBoard {
+  avg_turn_minutes: number;
+  entries: WaitlistEntry[];
 }
 
 // ---------------------------------------------------------------- roles, permissions, audit log

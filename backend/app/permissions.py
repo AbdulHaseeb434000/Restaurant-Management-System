@@ -40,6 +40,8 @@ CATALOG: list[Permission] = [
     Permission("orders.reopen", "Point of sale", "Reopen completed orders"),
     Permission("kitchen.view", "Point of sale", "Use the kitchen display", "See tickets and mark items cooking or ready."),
     Permission("tables.status", "Point of sale", "Change table status", "Mark a table free, occupied or reserved."),
+    Permission("reservations.manage", "Point of sale", "Take reservations and run the waitlist",
+               "Book, change, cancel and seat reservations; add and seat walk-ins. Seating also needs Take orders."),
     Permission("customers.edit", "Point of sale", "Add and edit customers"),
     Permission("customers.delete", "Point of sale", "Delete customers"),
     # Cash
@@ -96,6 +98,7 @@ def _grants() -> dict[str, set[str]]:
         "orders.reopen": ("manager",),
         "kitchen.view": ("manager", "kitchen", "cashier", "waiter"),
         "tables.status": _FOH,
+        "reservations.manage": _FOH,
         "customers.edit": _FOH,
         "customers.delete": ("manager",),
         "shifts.till": _TILL,

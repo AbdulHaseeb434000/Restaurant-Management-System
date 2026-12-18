@@ -1,17 +1,18 @@
 "use client";
 
 import clsx from "clsx";
-import { Clock, Pencil, Plus, Settings2, Trash2, Users } from "lucide-react";
+import { CalendarClock, Clock, Pencil, Plus, Settings2, Trash2, Users } from "lucide-react";
 import { useRouter } from "next/navigation";
 import { useMemo, useState } from "react";
 import { AsyncButton, Empty, ErrorBox, Field, Modal, PageHeader, Spinner, StatusBadge, Toggle, useConfirm, useToast } from "@/components/ui";
 import ExportButton from "@/components/ExportButton";
 import { api } from "@/lib/api";
 import { useAuth } from "@/lib/auth";
-import { minutesSince, money } from "@/lib/format";
+import { minutesSince, money, timeOnly } from "@/lib/format";
+import { minutesUntil, seatParty } from "@/lib/reservations";
 import { tablesSheets } from "@/lib/exports";
 import { useApi } from "@/lib/hooks";
-import type { Area, DiningTable } from "@/lib/types";
+import type { Area, DiningTable, Reservation } from "@/lib/types";
 
 const STATUS_STYLE: Record<DiningTable["status"], string> = {
   available: "border-emerald-300 bg-emerald-50 hover:bg-emerald-100",
@@ -19,6 +20,15 @@ const STATUS_STYLE: Record<DiningTable["status"], string> = {
   reserved: "border-violet-300 bg-violet-50 hover:bg-violet-100",
   cleaning: "border-amber-300 bg-amber-50 hover:bg-amber-100",
 };
+
+/** A free table whose booking starts within this many minutes shows as reserved on the floor plan. */
+const BOOKING_SOON_MINUTES = 60;
+
+/** The status to draw: a free table with a booking coming up (or a late one) shows as reserved. */
+function shownStatus(t: DiningTable): DiningTable["status"] {
+  if (t.open_order_id || t.status !== "available") return t.status;
+  return minutesUntil(t.next_reservation_at) <= BOOKING_SOON_MINUTES ? "reserved" : t.status;
+}
 
 export default function TablesPage() {
   const router = useRouter();
@@ -44,7 +54,7 @@ export default function TablesPage() {
 
   const counts = useMemo(() => {
     const c = { available: 0, occupied: 0, reserved: 0, cleaning: 0 };
-    for (const t of tables ?? []) c[t.status] += 1;
+    for (const t of tables ?? []) c[shownStatus(t)] += 1;
     return c;
   }, [tables]);
 
@@ -87,6 +97,19 @@ export default function TablesPage() {
       setEditArea(null);
       reloadAreas();
       reload();
+    } catch (e) {
+      toast((e as Error).message, "error");
+    }
+  };
+
+  const seatBooking = async (t: DiningTable) => {
+    if (!t.next_reservation_id) return;
+    try {
+      const r = await seatParty<Reservation>(`/reservations/${t.next_reservation_id}/seat`, t.id, confirm);
+      if (!r) return;
+      toast(`${r.guest_name} seated, order ${r.order_no} opened`);
+      setSelected(null);
+      router.push(`/pos?order=${r.order_id}`);
     } catch (e) {
       toast((e as Error).message, "error");
     }
@@ -185,7 +208,7 @@ export default function TablesPage() {
                 <button
                   key={t.id}
                   onClick={() => onTableClick(t)}
-                  className={clsx("flex h-28 flex-col justify-between rounded-xl border-2 p-3 text-left transition", STATUS_STYLE[t.status])}
+                  className={clsx("flex h-28 flex-col justify-between rounded-xl border-2 p-3 text-left transition", STATUS_STYLE[shownStatus(t)])}
                 >
                   <div className="flex items-center justify-between">
                     <span className="text-lg font-bold">{t.name}</span>
@@ -197,7 +220,13 @@ export default function TablesPage() {
                       <div className="flex items-center gap-1 text-slate-500"><Clock size={11} />{minutesSince(t.open_since)} min</div>
                     </div>
                   ) : (
-                    <span className="text-xs font-medium capitalize text-slate-600">{t.status}</span>
+                    <span className="text-xs font-medium capitalize text-slate-600">{shownStatus(t)}</span>
+                  )}
+                  {t.next_reservation_at && (
+                    <span className="flex items-center gap-1 truncate text-[11px] text-violet-700" title={`${t.next_reservation_name} (${t.next_reservation_party})`}>
+                      <CalendarClock size={11} />
+                      {timeOnly(t.next_reservation_at)} {t.next_reservation_name} ({t.next_reservation_party})
+                    </span>
                   )}
                 </button>
               ))}
@@ -213,6 +242,16 @@ export default function TablesPage() {
             <p className="text-sm text-slate-500">
               {selected.capacity} seats · {selected.area_name ?? "No area"} · currently <b>{selected.status}</b>
             </p>
+            {selected.next_reservation_id && (
+              <div className="rounded-lg border border-violet-200 bg-violet-50 p-3 text-sm">
+                <div className="font-medium text-violet-800">
+                  Booked {timeOnly(selected.next_reservation_at)} for {selected.next_reservation_name} ({selected.next_reservation_party})
+                </div>
+                <AsyncButton className="btn-secondary btn-sm mt-2 w-full" onClick={() => seatBooking(selected)}>
+                  Seat this booking
+                </AsyncButton>
+              </div>
+            )}
             <button className="btn-primary w-full py-3" onClick={() => router.push(`/pos?table=${selected.id}`)}>
               <Plus size={16} /> Start new order
             </button>

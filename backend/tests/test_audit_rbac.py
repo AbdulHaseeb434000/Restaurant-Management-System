@@ -50,14 +50,16 @@ def _audit(client, headers, **params):
 # --------------------------------------------------------------------------- defaults keep old behaviour
 
 def test_migration_seeds_the_same_defaults_as_the_code():
-    path = Path(__file__).resolve().parent.parent / "migrations" / "versions" / "0007_audit_log_and_roles.py"
-    spec = importlib.util.spec_from_file_location("m0007", path)
-    mod = importlib.util.module_from_spec(spec)
-    spec.loader.exec_module(mod)
+    # 0007 seeds the first defaults; later migrations add grants for permissions they introduce
     from_migration: dict[str, set[str]] = {}
-    for perm, roles in mod.GRANTS.items():
-        for r in roles:
-            from_migration.setdefault(r, set()).add(perm)
+    versions = Path(__file__).resolve().parent.parent / "migrations" / "versions"
+    for name in ("0007_audit_log_and_roles.py", "0009_reservations.py"):
+        spec = importlib.util.spec_from_file_location(name[:-3], versions / name)
+        mod = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(mod)
+        for perm, roles in mod.GRANTS.items():
+            for r in roles:
+                from_migration.setdefault(r, set()).add(perm)
     assert from_migration == DEFAULT_GRANTS
     assert not any(ADMIN_ONLY & perms for perms in DEFAULT_GRANTS.values())
 

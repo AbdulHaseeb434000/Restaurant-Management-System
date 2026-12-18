@@ -4,6 +4,7 @@ from sqlalchemy.orm import Session, joinedload
 
 from ..database import get_db
 from ..models import DiningArea, DiningTable, Order, User
+from ..reservations import upcoming_by_table
 from ..schemas import AreaIn, AreaOut, TableIn, TableOut, TableStatusIn
 from ..security import get_current_user, require_permission
 from ..utils import commit_or_409, get_or_404
@@ -18,7 +19,7 @@ def _open_orders_by_table(db: Session) -> dict[int, Order]:
     return {o.table_id: o for o in orders}
 
 
-def _table_out(t: DiningTable, order: Order | None) -> TableOut:
+def _table_out(t: DiningTable, order: Order | None, booking=None) -> TableOut:
     out = TableOut.model_validate(t)
     out.area_name = t.area.name if t.area else None
     if order:
@@ -26,6 +27,11 @@ def _table_out(t: DiningTable, order: Order | None) -> TableOut:
         out.open_order_no = order.order_no
         out.open_order_total = order.total
         out.open_since = order.created_at
+    if booking:
+        out.next_reservation_id = booking.id
+        out.next_reservation_at = booking.reserved_at
+        out.next_reservation_name = booking.guest_name
+        out.next_reservation_party = booking.party_size
     return out
 
 
@@ -69,7 +75,8 @@ def list_tables(include_inactive: bool = False, db: Session = Depends(get_db), _
     if not include_inactive:
         stmt = stmt.where(DiningTable.is_active.is_(True))
     open_orders = _open_orders_by_table(db)
-    return [_table_out(t, open_orders.get(t.id)) for t in db.scalars(stmt)]
+    bookings = upcoming_by_table(db)
+    return [_table_out(t, open_orders.get(t.id), bookings.get(t.id)) for t in db.scalars(stmt)]
 
 
 @router.post("/tables", response_model=TableOut, status_code=201)
