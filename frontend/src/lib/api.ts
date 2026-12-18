@@ -26,6 +26,27 @@ export function setToken(token: string | null) {
   }
 }
 
+const DEVICE_TOKEN_KEY = "rms_device_token";
+
+/** A paired KDS screen's device token (Devices → Pair). Sent on every request as X-Device-Token. */
+export function getDeviceToken(): string | null {
+  if (typeof window === "undefined") return null;
+  try {
+    return localStorage.getItem(DEVICE_TOKEN_KEY);
+  } catch {
+    return null;
+  }
+}
+
+export function setDeviceToken(token: string | null) {
+  try {
+    if (token) localStorage.setItem(DEVICE_TOKEN_KEY, token);
+    else localStorage.removeItem(DEVICE_TOKEN_KEY);
+  } catch {
+    /* storage unavailable */
+  }
+}
+
 type Params = Record<string, string | number | boolean | null | undefined>;
 
 function buildUrl(path: string, params?: Params) {
@@ -59,6 +80,8 @@ async function request<T>(method: string, path: string, body?: unknown, params?:
   const headers: Record<string, string> = {};
   const token = getToken();
   if (token) headers.Authorization = `Bearer ${token}`;
+  const deviceToken = getDeviceToken();
+  if (deviceToken) headers["X-Device-Token"] = deviceToken;
   let payload: BodyInit | undefined;
   if (body instanceof FormData) {
     payload = body; // browser sets the multipart boundary header

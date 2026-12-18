@@ -761,3 +761,56 @@ export interface AuditPage {
   total: number;
   items: AuditEntry[];
 }
+
+// --------------------------------------------------------------------------- device manager
+
+export type DeviceKind = "receipt_printer" | "kitchen_printer" | "kds_screen" | "card_reader";
+export type DeviceConnection = "network" | "usb" | "bluetooth" | "browser" | "standalone";
+export type DeviceStatus = "online" | "offline" | "unknown" | "not_paired" | "not_monitored" | "disabled";
+
+export interface KitchenStation {
+  id: number;
+  name: string;
+  sort_order: number;
+  is_active: boolean;
+  category_ids: number[];
+  category_names: string[];
+  device_count: number;
+}
+
+export interface Device {
+  id: number;
+  name: string;
+  kind: DeviceKind;
+  kind_label: string;
+  connection: DeviceConnection;
+  connection_label: string;
+  host: string;
+  port: number | null;
+  effective_port: number | null;
+  paper_width: 58 | 80;
+  copies: number;
+  open_drawer: boolean;
+  provider: string;
+  terminal_id: string;
+  notes: string;
+  is_active: boolean;
+  station_ids: number[];
+  station_names: string[];
+  status: DeviceStatus;
+  last_seen_at: string | null;
+  last_checked_at: string | null;
+  last_error: string;
+  paired: boolean;
+  paired_at: string | null;
+  pairing_code: string | null;
+  pairing_expires_at: string | null;
+  created_at: string;
+}
+
+export interface ThisDevice {
+  id: number;
+  name: string;
+  station_ids: number[];
+  station_names: string[];
+}

@@ -53,6 +53,8 @@ CATALOG: list[Permission] = [
     Permission("menu.availability", "Menu and setup", "Mark menu items available or sold out"),
     Permission("tables.manage", "Menu and setup", "Edit dining areas and tables"),
     Permission("settings.manage", "Menu and setup", "Change restaurant settings", "Name, tax, service charge, currency."),
+    Permission("devices.manage", "Menu and setup", "Manage devices and kitchen stations",
+               "Add printers, KDS screens and card readers, pair screens, test printers and route categories to stations."),
     # Inventory
     Permission("inventory.view", "Inventory", "See stock, suppliers and stock history"),
     Permission("inventory.manage", "Inventory", "Manage stock",
@@ -108,6 +110,7 @@ def _grants() -> dict[str, set[str]]:
         "menu.availability": ("manager", "kitchen", "cashier"),
         "tables.manage": ("manager",),
         "settings.manage": ("manager",),
+        "devices.manage": ("manager",),
         "inventory.view": (*_STORE, "kitchen"),
         "inventory.manage": _STORE,
         "inventory.adjust_kitchen": (*_STORE, "kitchen"),
