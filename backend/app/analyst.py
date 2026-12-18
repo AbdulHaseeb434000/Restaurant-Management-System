@@ -10,8 +10,9 @@ rolled back, so the agent cannot change data even if a report or the model misbe
     run_calculation(code, tables)           -> pandas code over full report rows, run in the locked
                                                calculation sandbox (only when SANDBOX_URL is set)
 
-The OpenAI key comes from OPENAI_API_KEY in backend/.env. Tracing to the OpenAI dashboard is off, so
-business data only leaves the server as part of the model request itself.
+The OpenAI key comes from OPENAI_API_KEY in backend/.env. Set OPENAI_BASE_URL (and ANALYST_MODEL) to use
+another OpenAI-compatible provider such as DeepSeek through the Chat Completions API. Tracing to the OpenAI
+dashboard is off, so business data only leaves the server as part of the model request itself.
 """
 
 from __future__ import annotations
@@ -331,12 +332,22 @@ def build_agent(model: Model | str, restaurant: str, currency: str) -> Agent[Ana
     )
 
 
+def uses_chat_completions() -> bool:
+    """Responses API for OpenAI; Chat Completions for other providers (or when ANALYST_API says so)."""
+    api = settings.analyst_api.strip().lower().replace("-", "_")
+    if api in ("responses", "chat_completions"):
+        return api == "chat_completions"
+    return bool(settings.openai_base_url.strip())
+
+
 def get_model() -> Model:
-    """The real OpenAI model. Tests replace this with a scripted model so no key is needed."""
-    from agents import OpenAIResponsesModel
+    """The real model. Tests replace this with a scripted model so no key is needed."""
+    from agents import OpenAIChatCompletionsModel, OpenAIResponsesModel
     from openai import AsyncOpenAI
 
-    client = AsyncOpenAI(api_key=settings.openai_api_key.strip())
+    client = AsyncOpenAI(api_key=settings.openai_api_key.strip(), base_url=settings.openai_base_url.strip() or None)
+    if uses_chat_completions():
+        return OpenAIChatCompletionsModel(model=settings.analyst_model, openai_client=client)
     return OpenAIResponsesModel(model=settings.analyst_model, openai_client=client)
 
 

@@ -22,6 +22,8 @@ services:
       ADMIN_PASSWORD: ${ADMIN_PASSWORD:-admin123}
       OPENAI_API_KEY: ${OPENAI_API_KEY:-}
       ANALYST_MODEL: ${ANALYST_MODEL:-gpt-5-mini}
+      OPENAI_BASE_URL: ${OPENAI_BASE_URL:-}
+      ANALYST_API: ${ANALYST_API:-}
       SANDBOX_URL: http://sandbox:8000
       SANDBOX_TOKEN: ${SANDBOX_TOKEN:-}
     depends_on:

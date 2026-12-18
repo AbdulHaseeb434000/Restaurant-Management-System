@@ -55,6 +55,22 @@ def test_status_and_roles(client, admin, ba_env, monkeypatch):
     assert client.get(f"{BASE}/status", headers=admin).json()["configured"] is True
 
 
+def test_model_provider_from_settings(monkeypatch):
+    from agents import OpenAIChatCompletionsModel, OpenAIResponsesModel
+
+    monkeypatch.setattr(settings, "openai_api_key", "sk-test-not-real")
+    monkeypatch.setattr(settings, "analyst_api", "")
+    monkeypatch.setattr(settings, "openai_base_url", "")
+    assert isinstance(analyst.get_model(), OpenAIResponsesModel)  # OpenAI stays the default
+    monkeypatch.setattr(settings, "openai_base_url", "https://api.deepseek.com")
+    monkeypatch.setattr(settings, "analyst_model", "deepseek-chat")
+    model = analyst.get_model()
+    assert isinstance(model, OpenAIChatCompletionsModel)
+    assert str(model._client.base_url).startswith("https://api.deepseek.com")
+    monkeypatch.setattr(settings, "analyst_api", "responses")
+    assert isinstance(analyst.get_model(), OpenAIResponsesModel)
+
+
 def test_ask_without_key_is_503(client, ba_env):
     r = client.post(f"{BASE}/ask", headers=ba_env["ba_mgr"], json={"question": "How were sales this week?"})
     assert r.status_code == 503
