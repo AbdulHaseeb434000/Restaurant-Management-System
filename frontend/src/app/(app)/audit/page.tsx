@@ -22,6 +22,8 @@ const GROUPS: { key: string; label: string }[] = [
   { key: "role", label: "Roles and permissions" },
   { key: "proposal", label: "AI approvals" },
   { key: "settings", label: "Settings" },
+  { key: "device", label: "Devices" },
+  { key: "station", label: "Kitchen stations" },
   { key: "backup", label: "Backups" },
 ];
 

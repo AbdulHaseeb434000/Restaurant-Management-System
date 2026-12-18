@@ -24,6 +24,7 @@ import {
   PackageMinus,
   PackagePlus,
   Receipt,
+  Printer,
   Settings,
   ShieldCheck,
   ShieldEllipsis,
@@ -106,6 +107,7 @@ const NAV: { section: string; items: NavItem[] }[] = [
       { href: "/roles", label: "Roles & Permissions", icon: ShieldEllipsis, roles: [] },
       { href: "/audit", label: "Audit Log", icon: FileClock, roles: ["manager"] },
       { href: "/backup", label: "Backup & Restore", icon: DatabaseBackup, roles: [] },
+      { href: "/devices", label: "Devices", icon: Printer, roles: ["manager"] },
       { href: "/settings", label: "Settings", icon: Settings, roles: ["manager"] },
     ],
   },
@@ -146,6 +148,7 @@ const NAV_PERMS: Record<string, string[]> = {
   "/roles": ["roles.manage"],
   "/audit": ["audit.view"],
   "/backup": ["backup.manage"],
+  "/devices": ["devices.manage"],
   "/settings": ["settings.manage"],
 };
 

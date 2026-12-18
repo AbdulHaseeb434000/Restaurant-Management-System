@@ -18,6 +18,7 @@ from sqlalchemy.engine import Connection
 
 from . import models  # noqa: F401  (registers tables)
 from . import reservation_models  # noqa: F401  (registers reservation / waitlist tables)
+from . import device_models  # noqa: F401  (registers device manager tables)
 from .config import settings
 from .database import Base, engine
 

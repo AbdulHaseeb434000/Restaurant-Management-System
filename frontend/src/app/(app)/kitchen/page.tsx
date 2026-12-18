@@ -1,14 +1,14 @@
 "use client";
 
 import clsx from "clsx";
-import { Ban, BellOff, BellRing, CheckCheck, Flame, HandPlatter, Maximize, RefreshCw } from "lucide-react";
+import { Ban, BellOff, BellRing, CheckCheck, Flame, HandPlatter, Link2, Maximize, MonitorSmartphone, RefreshCw } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 import { ModifierLines } from "@/components/ModifierPicker";
-import { Empty, ErrorBox, Modal, PageHeader, Spinner, StatusBadge, Toggle, useToast } from "@/components/ui";
-import { api } from "@/lib/api";
+import { AsyncButton, Empty, ErrorBox, Modal, PageHeader, Spinner, StatusBadge, Toggle, useConfirm, useToast } from "@/components/ui";
+import { api, ApiError, getDeviceToken, setDeviceToken } from "@/lib/api";
 import { minutesSince, ORDER_TYPE_LABEL, timeOnly } from "@/lib/format";
 import { useApi } from "@/lib/hooks";
-import type { KitchenTicket, MenuItem, OrderItem } from "@/lib/types";
+import type { KitchenTicket, MenuItem, OrderItem, ThisDevice } from "@/lib/types";
 
 export default function KitchenPage() {
   const toast = useToast();
@@ -19,6 +19,7 @@ export default function KitchenPage() {
   const audioRef = useRef<AudioContext | null>(null);
   const seen = useRef<Set<string> | null>(null);
   const [, tick] = useState(0);
+  const { screen, pairOpen, setPairOpen, onPaired, forget } = useScreenPairing(reload);
 
   // chime when a ticket we have not seen before shows up
   useEffect(() => {
@@ -71,9 +72,22 @@ export default function KitchenPage() {
     <div>
       <PageHeader
         title="Kitchen Display"
-        subtitle="Tickets refresh automatically every 10 seconds. Tap an item to move it to the next stage."
+        subtitle={
+          screen
+            ? `${screen.name} · ${screen.station_names.length ? screen.station_names.join(", ") : "All stations"}. Refreshes every 10 seconds.`
+            : "Tickets refresh automatically every 10 seconds. Tap an item to move it to the next stage."
+        }
         actions={
           <>
+            {screen ? (
+              <button className="btn-secondary" onClick={forget} title="Stop using this screen's pairing">
+                <MonitorSmartphone size={16} /> {screen.name}
+              </button>
+            ) : (
+              <button className="btn-secondary" onClick={() => setPairOpen(true)} title="Show only this screen's stations">
+                <Link2 size={16} /> Pair this screen
+              </button>
+            )}
             <Toggle label="Show ready" checked={showReady} onChange={setShowReady} />
             <button className={sound ? "btn-primary" : "btn-secondary"} onClick={toggleSound} title="Chime on new tickets">
               {sound ? <BellRing size={16} /> : <BellOff size={16} />} Sound {sound ? "on" : "off"}
@@ -149,7 +163,81 @@ export default function KitchenPage() {
         </div>
       )}
       <AvailabilityModal open={availOpen} onClose={() => setAvailOpen(false)} />
+      <PairModal open={pairOpen} onClose={() => setPairOpen(false)} onPaired={onPaired} />
     </div>
+  );
+}
+
+/** This browser's pairing as a KDS screen (Devices → Pair). The token goes with every request, so the
+ *  ticket list only holds this screen's stations; if a manager unpairs it, it goes back to all tickets. */
+function useScreenPairing(reload: () => void) {
+  const toast = useToast();
+  const confirm = useConfirm();
+  const [screen, setScreen] = useState<ThisDevice | null>(null);
+  const [pairOpen, setPairOpen] = useState(false);
+
+  useEffect(() => {
+    const load = async () => {
+      if (!getDeviceToken()) return setScreen(null);
+      try {
+        setScreen(await api.get<ThisDevice>("/devices/this"));
+      } catch (e) {
+        if (e instanceof ApiError && e.status === 404) {
+          setDeviceToken(null);
+          setScreen(null);
+          toast("This screen was unpaired, so it now shows every station", "info");
+          reload();
+        }
+      }
+    };
+    load();
+    const t = setInterval(load, 60000);
+    return () => clearInterval(t);
+  }, [reload, toast]);
+
+  const onPaired = (token: string, device: ThisDevice) => {
+    setDeviceToken(token);
+    setScreen(device);
+    setPairOpen(false);
+    toast(`Paired as ${device.name}`, "success");
+    reload();
+  };
+  const forget = async () => {
+    if (!(await confirm({ title: `Stop using ${screen?.name ?? "this pairing"} here?`, message: "This screen will show every station. A manager can pair it again from Devices.", confirmText: "Forget pairing" }))) return;
+    setDeviceToken(null);
+    setScreen(null);
+    reload();
+  };
+  return { screen, pairOpen, setPairOpen, onPaired, forget };
+}
+
+function PairModal({ open, onClose, onPaired }: { open: boolean; onClose: () => void; onPaired: (token: string, d: ThisDevice) => void }) {
+  const toast = useToast();
+  const [code, setCode] = useState("");
+  const claim = async () => {
+    try {
+      const r = await api.post<{ token: string; device: ThisDevice }>("/devices/claim", { code });
+      setCode("");
+      onPaired(r.token, r.device);
+    } catch (e) {
+      toast((e as Error).message, "error");
+    }
+  };
+  return (
+    <Modal open={open} onClose={onClose} title="Pair this screen" size="sm" footer={<AsyncButton onClick={claim} disabled={code.length !== 6}>Pair</AsyncButton>}>
+      <p className="mb-3 text-sm text-slate-600">
+        A manager opens <b>Devices</b>, adds or picks this KDS screen and presses <b>Pair</b>. Type the 6-digit code shown there.
+      </p>
+      <input
+        className="input text-center font-mono text-3xl tracking-[0.4em]"
+        inputMode="numeric"
+        maxLength={6}
+        value={code}
+        onChange={(e) => setCode(e.target.value.replace(/\D/g, "").slice(0, 6))}
+        onKeyDown={(e) => e.key === "Enter" && code.length === 6 && claim()}
+        autoFocus
+      />
+    </Modal>
   );
 }
 

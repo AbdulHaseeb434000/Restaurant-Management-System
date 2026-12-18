@@ -1,11 +1,11 @@
 from datetime import date, datetime, timezone
 from decimal import Decimal
 
-from fastapi import APIRouter, Depends, HTTPException
+from fastapi import APIRouter, Depends, Header, HTTPException
 from sqlalchemy import func, or_, select
 from sqlalchemy.orm import Session, joinedload, selectinload
 
-from .. import audit, modifiers, shifts
+from .. import audit, devices, modifiers, shifts
 from ..database import get_db
 from ..models import Customer, DiningTable, MenuItem, Order, OrderItem, Payment, User
 from ..schemas import (
@@ -284,9 +284,10 @@ def create_order(data: OrderCreate, db: Session = Depends(get_db), user: User = 
     db.flush()
     order.order_no = f"ORD-{order.id:06d}"
     _add_lines(db, order, data.items)
-    if data.send_to_kitchen:
-        _send_to_kitchen(order)
-    return _finish(db, order)
+    kot = _send_to_kitchen(order) if data.send_to_kitchen else None
+    out = _finish(db, order)
+    devices.dispatch_kot(out.id, kot)  # network kitchen printers, in the background
+    return out
 
 
 @router.put("/orders/{order_id}", response_model=OrderOut)
@@ -325,9 +326,10 @@ def add_items(
     order = _load_order(db, order_id, lock=True)
     _editable(order)
     _add_lines(db, order, data.items)
-    if data.send_to_kitchen:
-        _send_to_kitchen(order)
-    return _finish(db, order)
+    kot = _send_to_kitchen(order) if data.send_to_kitchen else None
+    out = _finish(db, order)
+    devices.dispatch_kot(out.id, kot)
+    return out
 
 
 def _get_line(order: Order, item_id: int) -> OrderItem:
@@ -416,9 +418,12 @@ def void_item(
 def send_to_kitchen(order_id: int, db: Session = Depends(get_db), _: User = Depends(require_permission("orders.take"))):
     order = _load_order(db, order_id, lock=True)
     _editable(order)
-    if _send_to_kitchen(order) is None:
+    kot = _send_to_kitchen(order)
+    if kot is None:
         raise HTTPException(status_code=400, detail="No new items to send")
-    return _finish(db, order)
+    out = _finish(db, order)
+    devices.dispatch_kot(out.id, kot)
+    return out
 
 
 @router.post("/orders/{order_id}/discount", response_model=OrderOut)
@@ -595,8 +600,27 @@ def set_delivery_status(
 
 # --------------------------------------------------------------------------- kitchen display
 
+def _screen_filter(db: Session, token: str | None):
+    """For a paired KDS screen (X-Device-Token header): a test for the items routed to its stations,
+    and the screen is marked as seen (its polling is its online heartbeat). None = show everything."""
+    screen = devices.device_for_token(db, token)
+    if screen is None:
+        return None
+    screen.last_seen_at = devices.now()
+    stations, mine = devices.item_stations(db), screen.station_ids
+    return lambda item: devices.routes_to(mine, stations.get(item.menu_item_id))
+
+
 @router.get("/kitchen/tickets", response_model=list[KitchenTicket])
-def kitchen_tickets(include_ready: bool = True, db: Session = Depends(get_db), _: User = Depends(require_permission("kitchen.view"))):
+def kitchen_tickets(
+    include_ready: bool = True,
+    db: Session = Depends(get_db),
+    _: User = Depends(require_permission("kitchen.view")),
+    x_device_token: str | None = Header(default=None),
+):
+    shows = _screen_filter(db, x_device_token)
+    if shows is not None:
+        db.commit()  # keep the heartbeat even though this is a read
     states = ["sent", "preparing"] + (["ready"] if include_ready else [])
     rows = db.scalars(
         select(OrderItem)
@@ -605,6 +629,8 @@ def kitchen_tickets(include_ready: bool = True, db: Session = Depends(get_db), _
         .options(joinedload(OrderItem.order).joinedload(Order.table), selectinload(OrderItem.modifiers))
         .order_by(OrderItem.sent_at, OrderItem.id)
     ).all()
+    if shows is not None:
+        rows = [i for i in rows if shows(i)]
     tickets: dict[tuple[int, int], KitchenTicket] = {}
     for item in rows:
         o = item.order
@@ -644,7 +670,10 @@ def kitchen_ticket_status(
     data: KitchenStatusIn,
     db: Session = Depends(get_db),
     _: User = Depends(require_permission("kitchen.view")),
+    x_device_token: str | None = Header(default=None),
 ):
+    """Move a whole ticket. On a paired KDS screen only that screen's stations' items move."""
+    shows = _screen_filter(db, x_device_token)
     items = db.scalars(
         select(OrderItem).where(
             OrderItem.order_id == order_id,
@@ -652,6 +681,8 @@ def kitchen_ticket_status(
             OrderItem.status.in_(["sent", "preparing", "ready"]),
         )
     ).all()
+    if shows is not None:
+        items = [i for i in items if shows(i)]
     if not items:
         raise HTTPException(status_code=404, detail="Ticket not found")
     for i in items:
