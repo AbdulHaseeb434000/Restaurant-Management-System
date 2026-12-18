@@ -23,7 +23,7 @@ from ..reservation_schemas import (
 )
 from ..schemas import OrderCreate
 from ..security import has_perm, require_permission
-from ..utils import today
+from ..utils import TZ, today
 from . import orders as orders_router
 
 router = APIRouter(prefix="/api", tags=["reservations"])
@@ -78,9 +78,23 @@ def get_reservation(reservation_id: int, db: Session = Depends(get_db), _: User 
     return _out(db, svc.get_reservation(db, reservation_id))
 
 
+def _when(r: Reservation) -> str:
+    return r.reserved_at.astimezone(TZ).strftime("%d %b %Y %H:%M")
+
+
+def _table_name(db: Session, table_id: int | None) -> str:
+    t = db.get(DiningTable, table_id) if table_id else None
+    return t.name if t else ""
+
+
 @router.post("/reservations", response_model=ReservationOut, status_code=201)
 def create_reservation(data: ReservationIn, db: Session = Depends(get_db), user: User = Depends(HOSTS)):
     r = svc.create_reservation(db, data, user.id)
+    table = _table_name(db, r.table_id)
+    audit.record(db, user, "reservation.create", entity_type="reservation", entity_id=r.id,
+                 summary=f"{r.reservation_no} for {r.guest_name}, party of {r.party_size}, {_when(r)}"
+                         + (f", table {table}" if table else ""),
+                 after={"reserved_at": r.reserved_at, "party_size": r.party_size, "table": table or None})
     db.commit()
     return _reload(db, r.id)
 
@@ -118,8 +132,13 @@ def no_show_reservation(reservation_id: int, db: Session = Depends(get_db), user
 
 
 @router.post("/reservations/{reservation_id}/restore", response_model=ReservationOut)
-def restore_reservation(reservation_id: int, db: Session = Depends(get_db), _: User = Depends(HOSTS)):
-    svc.restore_reservation(db, svc.get_reservation(db, reservation_id, lock=True))
+def restore_reservation(reservation_id: int, db: Session = Depends(get_db), user: User = Depends(HOSTS)):
+    r = svc.get_reservation(db, reservation_id, lock=True)
+    was = r.status
+    svc.restore_reservation(db, r)
+    audit.record(db, user, "reservation.restore", entity_type="reservation", entity_id=r.id,
+                 summary=f"{r.reservation_no} for {r.guest_name} restored to booked (was {was.replace('_', '-')})",
+                 before={"status": was}, after={"status": "booked"})
     db.commit()
     return _reload(db, reservation_id)
 
@@ -167,6 +186,11 @@ def seat_reservation(
     order_id = _open_order(db, user, table.id, r.party_size, r.guest_name, r.guest_phone, note, r.customer_id)
     r = svc.get_reservation(db, reservation_id)
     r.order_id = order_id
+    order = db.get(Order, order_id)
+    audit.record(db, user, "reservation.seat", entity_type="reservation", entity_id=r.id,
+                 summary=f"{r.reservation_no} for {r.guest_name} seated at table {table.name}, order {order.order_no}"
+                         + (" (warning overridden)" if data.force else ""),
+                 after={"table": table.name, "order_no": order.order_no, "forced": data.force})
     db.commit()
     return _reload(db, reservation_id)
 
@@ -224,16 +248,20 @@ def update_waitlist(entry_id: int, data: WaitlistIn, db: Session = Depends(get_d
 
 
 @router.post("/waitlist/{entry_id}/no-show", response_model=WaitlistOut)
-def waitlist_no_show(entry_id: int, db: Session = Depends(get_db), _: User = Depends(HOSTS)):
+def waitlist_no_show(entry_id: int, db: Session = Depends(get_db), user: User = Depends(HOSTS)):
     e = svc.remove_from_waitlist(db, svc.get_waitlist_entry(db, entry_id, lock=True), "no_show")
+    audit.record(db, user, "waitlist.no_show", entity_type="waitlist", entity_id=e.id,
+                 summary=f"Walk-in {e.guest_name} (party of {e.party_size}) marked no-show")
     db.commit()
     return _wait_out(db, e)
 
 
 @router.post("/waitlist/{entry_id}/cancel", response_model=WaitlistOut)
-def waitlist_cancel(entry_id: int, db: Session = Depends(get_db), _: User = Depends(HOSTS)):
+def waitlist_cancel(entry_id: int, db: Session = Depends(get_db), user: User = Depends(HOSTS)):
     """The party left or no longer wants a table."""
     e = svc.remove_from_waitlist(db, svc.get_waitlist_entry(db, entry_id, lock=True), "cancelled")
+    audit.record(db, user, "waitlist.cancel", entity_type="waitlist", entity_id=e.id,
+                 summary=f"Walk-in {e.guest_name} (party of {e.party_size}) removed from the waitlist: left or cancelled")
     db.commit()
     return _wait_out(db, e)
 
@@ -257,5 +285,10 @@ def seat_waitlist(entry_id: int, data: SeatIn, db: Session = Depends(get_db), us
     )
     e = svc.get_waitlist_entry(db, entry_id)
     e.order_id = order_id
+    order = db.get(Order, order_id)
+    audit.record(db, user, "waitlist.seat", entity_type="waitlist", entity_id=e.id,
+                 summary=f"Walk-in {e.guest_name} (party of {e.party_size}) seated at table {table.name}, order {order.order_no}"
+                         + (" (warning overridden)" if data.force else ""),
+                 after={"table": table.name, "order_no": order.order_no, "forced": data.force})
     db.commit()
     return _wait_out(db, e)

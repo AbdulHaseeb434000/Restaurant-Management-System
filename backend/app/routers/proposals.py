@@ -144,7 +144,7 @@ async def run_agent(agent_key: str, body: RunIn, db: Session = Depends(get_db), 
     if not analyst.analyst_configured():
         raise HTTPException(
             status_code=503,
-            detail="The AI agents are off: add OPENAI_API_KEY to backend/.env and restart the backend.",
+            detail=analyst.NOT_CONFIGURED.format(what="The AI agents are"),
         )
     db.close()  # the agent opens its own short sessions; don't hold a connection during the model calls
     try:

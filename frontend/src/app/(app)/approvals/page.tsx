@@ -173,8 +173,8 @@ function AgentsPanel({ data, error, onDone }: { data: AgentsResponse | null; err
         <div className="card mb-3 border-amber-300 bg-amber-50 p-4 text-sm text-amber-900">
           <div className="font-semibold">The AI agents are switched off</div>
           <p className="mt-1">
-            Add your OpenAI key to <code className="rounded bg-amber-100 px-1">backend/.env</code> as{" "}
-            <code className="rounded bg-amber-100 px-1">OPENAI_API_KEY=sk-...</code> and restart the backend. They use the same key and
+            Add your AI provider&apos;s API key to the server&apos;s <code className="rounded bg-amber-100 px-1">.env</code> file as{" "}
+            <code className="rounded bg-amber-100 px-1">OPENAI_API_KEY=...</code> and restart the backend. They use the same key and
             model ({data.model}) as Ask AI. Suggestions already here can still be approved or rejected.
           </p>
         </div>

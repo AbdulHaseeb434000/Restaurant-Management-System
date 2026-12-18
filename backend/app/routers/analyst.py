@@ -53,7 +53,7 @@ async def ask(body: AskRequest, user: User = Depends(_analyst_user)):
     if not analyst.analyst_configured():
         raise HTTPException(
             status_code=503,
-            detail="The AI Business Analyst is off: add OPENAI_API_KEY to backend/.env and restart the backend.",
+            detail=analyst.NOT_CONFIGURED.format(what="The AI Business Analyst is"),
         )
     history = [m.model_dump() for m in body.history[-MAX_HISTORY:]]
     try:
@@ -72,16 +72,19 @@ def _friendly_error(exc: Exception) -> str:
 
     if isinstance(exc, MaxTurnsExceeded):
         return "That question needed too many steps. Try asking something narrower, e.g. one report or one period."
+    model = settings.analyst_model
     if openai is not None:
         if isinstance(exc, openai.AuthenticationError):
-            return "OpenAI rejected the API key. Check OPENAI_API_KEY in backend/.env and restart the backend."
+            return "The AI provider rejected the API key. Check OPENAI_API_KEY in the server's .env file and restart the backend."
         if isinstance(exc, openai.PermissionDeniedError):
-            return f"Your OpenAI account can't use the model '{settings.analyst_model}'. Set ANALYST_MODEL in backend/.env to a model you have access to."
+            return f"The AI provider account can't use the model '{model}'. Set ANALYST_MODEL in the server's .env file to a model you have access to."
         if isinstance(exc, openai.NotFoundError):
-            return f"OpenAI doesn't know the model '{settings.analyst_model}'. Set ANALYST_MODEL in backend/.env to a valid model."
-        if isinstance(exc, openai.RateLimitError):
-            return "OpenAI says the account is over its rate limit or out of credit. Try again shortly or check your OpenAI billing."
+            return (f"The AI provider doesn't know the model '{model}'. Check ANALYST_MODEL (and OPENAI_BASE_URL, if set) "
+                    "in the server's .env file.")
+        if isinstance(exc, openai.RateLimitError) or getattr(exc, "status_code", None) == 402:
+            return "The AI provider says the account is over its rate limit or out of credit. Try again shortly or check the account's billing."
         if isinstance(exc, openai.APIConnectionError):
-            return "Couldn't reach OpenAI. Check the server's internet connection and try again."
+            return ("Couldn't reach the AI provider. Check the server's internet connection (and OPENAI_BASE_URL, if set) "
+                    "and try again.")
     log.exception("AI Business Analyst failed")
     return "The AI Business Analyst hit an error answering that. Please try again."

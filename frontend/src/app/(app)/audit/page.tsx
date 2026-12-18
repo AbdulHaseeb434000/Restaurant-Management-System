@@ -13,6 +13,8 @@ const GROUPS: { key: string; label: string }[] = [
   { key: "", label: "All actions" },
   { key: "menu", label: "Menu and prices" },
   { key: "order", label: "Orders (discounts, voids, cancels)" },
+  { key: "reservation", label: "Reservations" },
+  { key: "waitlist", label: "Waitlist" },
   { key: "stock", label: "Stock adjustments" },
   { key: "purchase_order", label: "Purchase orders" },
   { key: "shift", label: "Shifts and cash" },
