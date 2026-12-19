@@ -26,6 +26,7 @@ import {
   Receipt,
   Printer,
   Settings,
+  ShieldAlert,
   ShieldCheck,
   ShieldEllipsis,
   ShoppingCart,
@@ -98,6 +99,7 @@ const NAV: { section: string; items: NavItem[] }[] = [
       { href: "/reports", label: "Reports", icon: BarChart3, roles: ["manager"] },
       { href: "/analyst", label: "Ask AI", icon: Sparkles, roles: ["manager"] },
       { href: "/approvals", label: "AI Approvals", icon: ShieldCheck, roles: ["manager", "storekeeper"] },
+      { href: "/alerts", label: "Alerts", icon: ShieldAlert, roles: ["manager"] },
     ],
   },
   {
@@ -144,6 +146,7 @@ const NAV_PERMS: Record<string, string[]> = {
   "/reports": ["reports.view"],
   "/analyst": ["analyst.use"],
   "/approvals": ["ai.reorder", "ai.price_change"],
+  "/alerts": ["alerts.view"],
   "/users": ["users.manage"],
   "/roles": ["roles.manage"],
   "/audit": ["audit.view"],

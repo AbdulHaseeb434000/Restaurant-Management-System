@@ -1,7 +1,7 @@
 "use client";
 
 import { Bot, ChevronDown, ChevronRight } from "lucide-react";
-import { Fragment, useState } from "react";
+import { Fragment, useEffect, useState } from "react";
 import { Badge, Empty, ErrorBox, Field, PageHeader, Spinner } from "@/components/ui";
 import { dateTime, daysAgo, isoDate } from "@/lib/format";
 import { useApi } from "@/lib/hooks";
@@ -21,6 +21,9 @@ const GROUPS: { key: string; label: string }[] = [
   { key: "user", label: "Users" },
   { key: "role", label: "Roles and permissions" },
   { key: "proposal", label: "AI approvals" },
+  { key: "alert", label: "Alerts (acknowledge, dismiss)" },
+  { key: "loss_scan", label: "Loss prevention scans" },
+  { key: "order.payment_delete", label: "Removed payments" },
   { key: "settings", label: "Settings" },
   { key: "device", label: "Devices" },
   { key: "station", label: "Kitchen stations" },
@@ -73,6 +76,16 @@ export default function AuditPageView() {
     offset,
   });
   const filter = <T,>(set: (v: T) => void) => (v: T) => { set(v); setOffset(0); };
+  // links from elsewhere (e.g. an alert's "Open removed payments") can open the log for an exact filter
+  useEffect(() => {
+    const p = new URLSearchParams(window.location.search);
+    const from = p.get("date_from");
+    const to = p.get("date_to");
+    const act = p.get("action");
+    if (from && /^\d{4}-\d{2}-\d{2}$/.test(from)) setDateFrom(from);
+    if (to && /^\d{4}-\d{2}-\d{2}$/.test(to)) setDateTo(to);
+    if (act && GROUPS.some((g) => g.key === act)) setAction(act);
+  }, []);
 
   const total = data?.total ?? 0;
   return (

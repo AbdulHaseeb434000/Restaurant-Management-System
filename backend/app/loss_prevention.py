@@ -228,7 +228,7 @@ def variance_findings(day: date, threshold_pct: float, currency: str) -> list[di
     found = []
     for v in variance_rows(day, threshold_pct):
         found.append({
-            "key": f"ingredient_variance:{day.isoformat()}:{v['item']}", "kind": "ingredient_variance",
+            "key": f"ingredient_variance:{v['item']}:{day.isoformat()}", "kind": "ingredient_variance",
             "category": "loss", "severity": "critical" if v["variance_pct"] >= 2 * threshold_pct else "warning",
             "staff_name": "", "link": "variance_report",
             "title": f"{v['item']}: {v['variance_pct']:g}% more used than sales explain",
@@ -287,11 +287,38 @@ def _utcnow() -> datetime:
     return datetime.now(timezone.utc)
 
 
+def _rolling_match(db: Session, f: dict, day: date) -> Alert | None | bool:
+    """Ingredient variance covers a rolling week, so the same item is flagged again on each of the next
+    days. Keep one alert per item: an open (or acknowledged) one moves on to the newest week; one a manager
+    dismissed for an overlapping week stops it being raised again (returns False)."""
+    item = f["facts"]["item"]
+    since = day - timedelta(days=VARIANCE_DAYS - 1)
+    for a in db.scalars(select(Alert).where(Alert.kind == "ingredient_variance").order_by(Alert.id.desc())):
+        if a.facts_dict.get("item") != item:
+            continue
+        if a.status in ACTIVE:
+            return a
+        if a.business_date >= since:
+            return False  # someone has already looked at this item for an overlapping week
+    return None
+
+
 def store_findings(db: Session, scan_id: int, day: date, findings: list[dict]) -> tuple[int, int]:
     """Insert new alerts and refresh open ones; dismissed and resolved alerts stay as they are.
     Returns (findings stored or updated, new alerts)."""
     keys = [f["key"] for f in findings]
     existing = {a.dedupe_key: a for a in db.scalars(select(Alert).where(Alert.dedupe_key.in_(keys or [""])))}
+    for f in findings:
+        if f["kind"] == "ingredient_variance" and f["key"] not in existing:
+            match = _rolling_match(db, f, day)
+            if match is False:
+                existing[f["key"]] = Alert(status="dismissed")  # a stand-in: leave it alone
+            elif match is not None:
+                if match.business_date > day:
+                    existing[f["key"]] = Alert(status="dismissed")  # an older week than the open alert: skip
+                else:
+                    match.dedupe_key = f["key"][:200]  # the open alert moves on to this week
+                    existing[f["key"]] = match
     stored = new = 0
     now = _utcnow()
     for f in findings:

@@ -37,6 +37,11 @@ export interface AppSettings {
   weekly_overtime_hours: number;
   insights_enabled: boolean;
   insights_time: string;
+  loss_scan_enabled: boolean;
+  loss_scan_time: string;
+  variance_alert_pct: number;
+  kitchen_delay_minutes: number;
+  staffing_orders_per_person: number;
 }
 
 export interface RecipeLine {

@@ -32,6 +32,9 @@ export default function SettingsPage() {
         clock_in_early_minutes: Number(form.clock_in_early_minutes) || 0,
         late_grace_minutes: Number(form.late_grace_minutes) || 0,
         weekly_overtime_hours: Number(form.weekly_overtime_hours) || 0,
+        variance_alert_pct: Number(form.variance_alert_pct) || 0,
+        kitchen_delay_minutes: Number(form.kitchen_delay_minutes) || 0,
+        staffing_orders_per_person: Number(form.staffing_orders_per_person) || 0,
       });
       await refreshSettings();
       toast("Settings saved");
@@ -206,6 +209,36 @@ export default function SettingsPage() {
             checked={form.insights_enabled}
             onChange={(v) => setForm({ ...form, insights_enabled: v })}
             label="Prepare the brief automatically every morning"
+          />
+        </div>
+      </div>
+      <div className="card mt-6 p-5">
+        <h3 className="font-semibold">Loss prevention & kitchen alerts</h3>
+        <p className="mb-4 text-sm text-slate-500">
+          Each night the app scans the day before for unusual discounts, voids or removed payments per staff member, cash shifts over or
+          short, ingredients used more than sales explain, and busy hours with too few people on the roster. Kitchen tickets that wait too
+          long show on the Kitchen Display and on <Link href="/alerts" className="text-brand-700 underline">Alerts</Link>. Detection doesn&apos;t
+          need AI; when an AI provider is set up it adds a short explanation to each alert. Use 0 to switch a check off. Save settings to apply.
+        </p>
+        <div className="grid gap-4 sm:grid-cols-2">
+          <Field label="Nightly scan time">
+            <input className="input" type="time" value={form.loss_scan_time} disabled={!form.loss_scan_enabled} onChange={(e) => set("loss_scan_time", e.target.value)} />
+          </Field>
+          <Field label="Kitchen ticket is late after (minutes)">
+            <input className="input" type="number" min={0} max={240} value={form.kitchen_delay_minutes} onChange={(e) => set("kitchen_delay_minutes", e.target.value)} />
+          </Field>
+          <Field label="Flag an ingredient used more than sales explain by (%)">
+            <input className="input" type="number" min={0} max={1000} step="1" value={form.variance_alert_pct} onChange={(e) => set("variance_alert_pct", e.target.value)} />
+          </Field>
+          <Field label="Short-staffed above (orders per person per hour)">
+            <input className="input" type="number" min={0} max={1000} step="0.5" value={form.staffing_orders_per_person} onChange={(e) => set("staffing_orders_per_person", e.target.value)} />
+          </Field>
+        </div>
+        <div className="mt-4">
+          <Toggle
+            checked={form.loss_scan_enabled}
+            onChange={(v) => setForm({ ...form, loss_scan_enabled: v })}
+            label="Scan the day before automatically every night"
           />
         </div>
       </div>

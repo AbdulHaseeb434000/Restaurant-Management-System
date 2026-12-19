@@ -261,6 +261,33 @@ def test_ingredient_variance_issue_and_recipe_modes(lp_env, var_env):
             db.commit()
 
 
+def test_variance_keeps_one_alert_per_item_over_the_rolling_week(lp_env, var_env):
+    from app.database import SessionLocal as S
+
+    def finding(day, pct=50.0):
+        return {"key": f"ingredient_variance:LP Roll:{day.isoformat()}", "kind": "ingredient_variance",
+                "category": "loss", "severity": "warning", "staff_name": "", "link": "variance_report",
+                "title": f"LP Roll {pct}%", "summary": "s", "facts": {"item": "LP Roll", "variance_pct": pct}}
+
+    with S() as db:
+        assert lp.store_findings(db, None, DAY, [finding(DAY)]) == (1, 1)
+        # the next day flags it again for the overlapping week: the open alert moves on, nothing new
+        nxt = DAY + timedelta(days=1)
+        assert lp.store_findings(db, None, nxt, [finding(nxt, 60.0)]) == (1, 0)
+        rows = [a for a in db.scalars(select(Alert).where(Alert.kind == "ingredient_variance"))
+                if a.facts_dict.get("item") == "LP Roll"]
+        assert len(rows) == 1 and rows[0].business_date == nxt and rows[0].title == "LP Roll 60.0%"
+        # an older week than the open alert is skipped
+        assert lp.store_findings(db, None, DAY - timedelta(days=1), [finding(DAY - timedelta(days=1))]) == (0, 0)
+        # once dismissed, it isn't raised again for an overlapping week, but is for a later, separate one
+        rows[0].status = "dismissed"
+        db.flush()
+        assert lp.store_findings(db, None, nxt + timedelta(days=3), [finding(nxt + timedelta(days=3))]) == (0, 0)
+        later = nxt + timedelta(days=lp.VARIANCE_DAYS)
+        assert lp.store_findings(db, None, later, [finding(later)]) == (1, 1)
+        db.rollback()
+
+
 # --------------------------------------------------------------------------- staffing
 
 def test_staffing_note(client, lp_env):
