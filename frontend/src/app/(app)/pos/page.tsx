@@ -23,6 +23,7 @@ import {
   X,
 } from "lucide-react";
 import Link from "next/link";
+import { usePrint } from "@/components/PrintProvider";
 import { useRouter, useSearchParams } from "next/navigation";
 import { Suspense, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import ModifierPicker, { groupsForItem, ModifierLines, type PickedModifiers } from "@/components/ModifierPicker";
@@ -78,6 +79,7 @@ function POS() {
   const params = useSearchParams();
   const router = useRouter();
   const toast = useToast();
+  const print = usePrint();
   const confirm = useConfirm();
   const { settings, can } = useAuth();
   const canCash = can("orders.payment");
@@ -741,9 +743,9 @@ function POS() {
                       <ArrowRightLeft size={14} /> Transfer
                     </button>
                   )}
-                  <Link href={`/print/receipt/${order.id}`} target="_blank" className="btn-secondary btn-sm">
+                  <button className="btn-secondary btn-sm" onClick={() => print.receipt(order.id)}>
                     <Printer size={14} /> Bill
-                  </Link>
+                  </button>
                   <Link href={`/print/kot/${order.id}`} target="_blank" className="btn-secondary btn-sm">
                     <Printer size={14} /> KOT
                   </Link>
@@ -767,9 +769,9 @@ function POS() {
                 {order?.cancel_reason && ` - ${order.cancel_reason}`}.
               </div>
               <div className="grid grid-cols-2 gap-2">
-                <Link href={`/print/receipt/${order!.id}`} target="_blank" className="btn-secondary">
+                <button className="btn-secondary" onClick={() => print.receipt(order!.id)}>
                   <Printer size={16} /> Print Receipt
-                </Link>
+                </button>
                 <button className="btn-primary" onClick={newOrder}>
                   <Plus size={16} /> New Order
                 </button>
@@ -857,7 +859,7 @@ function POS() {
           setPayOpen(false);
           reloadTables();
           reloadOpen();
-          window.open(`/print/receipt/${o.id}`, "_blank");
+          void print.receipt(o.id, { openDrawer: o.status === "completed" });
         }}
       />
       <DiscountDialog

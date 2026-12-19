@@ -1,5 +1,10 @@
 import AppShell from "@/components/AppShell";
+import { PrintProvider } from "@/components/PrintProvider";
 
 export default function AppLayout({ children }: { children: React.ReactNode }) {
-  return <AppShell>{children}</AppShell>;
+  return (
+    <PrintProvider>
+      <AppShell>{children}</AppShell>
+    </PrintProvider>
+  );
 }
