@@ -32,7 +32,7 @@ def _device(client, h, **fields):
 def _order(client, h, d, burgers=2, fries=1):
     r = client.post("/api/orders", headers=h, json={
         "order_type": "takeaway", "customer_name": "Ali",
-        "items": [{"menu_item_id": d["burger"]["id"], "quantity": burgers}, {"menu_item_id": d["fries"]["id"], "quantity": fries}],
+        "items": [{"menu_item_id": d[k]["id"], "quantity": q} for k, q in (("burger", burgers), ("fries", fries)) if q],
     })
     assert r.status_code == 201, r.text
     return r.json()
