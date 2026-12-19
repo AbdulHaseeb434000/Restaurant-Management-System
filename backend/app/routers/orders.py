@@ -243,6 +243,15 @@ def get_order(order_id: int, db: Session = Depends(get_db), _: User = Depends(ge
 
 @router.post("/orders", response_model=OrderOut, status_code=201)
 def create_order(data: OrderCreate, db: Session = Depends(get_db), user: User = Depends(require_permission("orders.take"))):
+    order, kot = build_order(db, data, user)
+    out = _finish(db, order)
+    devices.dispatch_kot(out.id, kot)  # network kitchen printers, in the background
+    return out
+
+
+def build_order(db: Session, data: OrderCreate, user: User) -> tuple[Order, int | None]:
+    """The POS's order-creation rules (table, customer, delivery fee, menu checks, modifiers, KOT), without
+    committing. Used by POST /orders and by accepting an online order. Returns (order, KOT number or None)."""
     settings = get_app_settings(db)
     order = Order(
         order_no="TMP",
@@ -285,9 +294,8 @@ def create_order(data: OrderCreate, db: Session = Depends(get_db), user: User = 
     order.order_no = f"ORD-{order.id:06d}"
     _add_lines(db, order, data.items)
     kot = _send_to_kitchen(order) if data.send_to_kitchen else None
-    out = _finish(db, order)
-    devices.dispatch_kot(out.id, kot)  # network kitchen printers, in the background
-    return out
+    recalc_order(order, settings)
+    return order, kot
 
 
 @router.put("/orders/{order_id}", response_model=OrderOut)

@@ -21,6 +21,7 @@ from . import reservation_models  # noqa: F401  (registers reservation / waitlis
 from . import device_models  # noqa: F401  (registers device manager tables)
 from . import insight_models  # noqa: F401  (registers AI insights tables)
 from . import alert_models  # noqa: F401  (registers loss prevention / operations alert tables)
+from . import online_models  # noqa: F401  (registers online ordering tables)
 from .config import settings
 from .database import Base, engine
 
@@ -58,6 +59,11 @@ def _older_revisions(current: str | None) -> set[str]:
     return {rev.revision for rev in script.iterate_revisions(current, "base")} - {current}
 
 
+# Live customer chats are short-lived and hold raw chat text, so they are never written to a backup
+# (a restore empties them, like every other table, and the restored database simply has no open chats).
+SKIP_TABLES = {"online_chats"}
+
+
 def _current_revision(conn: Connection) -> str | None:
     try:
         return conn.execute(text("SELECT version_num FROM alembic_version")).scalar()
@@ -73,6 +79,8 @@ def create_backup_bytes() -> tuple[bytes, dict]:
         revision = _current_revision(conn)
         restaurant = conn.execute(text("SELECT restaurant_name FROM app_settings WHERE id = 1")).scalar()
         for table in Base.metadata.sorted_tables:
+            if table.name in SKIP_TABLES:
+                continue
             cols = [c.name for c in table.columns]
             pk = list(table.primary_key.columns)
             rows = conn.execute(select(*table.columns).order_by(*pk)).all()

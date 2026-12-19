@@ -97,6 +97,12 @@ class AppSetting(Base):
     variance_alert_pct: Mapped[Decimal] = mapped_column(Numeric(6, 2), default=15, server_default="15")
     kitchen_delay_minutes: Mapped[int] = mapped_column(Integer, default=20, server_default="20")
     staffing_orders_per_person: Mapped[Decimal] = mapped_column(Numeric(6, 2), default=8, server_default="8")
+    # Customer ordering by web chat / WhatsApp (app/customer_agent.py). Off until a manager switches it on.
+    #   opening_hours - free text the ordering agent tells customers, e.g. "Every day 12:00 to 23:30"
+    online_ordering_enabled: Mapped[bool] = mapped_column(Boolean, default=False, server_default=false())
+    online_ordering_takeaway: Mapped[bool] = mapped_column(Boolean, default=True, server_default=true())
+    online_ordering_delivery: Mapped[bool] = mapped_column(Boolean, default=True, server_default=true())
+    opening_hours: Mapped[str] = mapped_column(String(255), default="", server_default="")
 
 
 # --------------------------------------------------------------------------- menu
