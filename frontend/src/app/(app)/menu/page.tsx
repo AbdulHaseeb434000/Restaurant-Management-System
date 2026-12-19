@@ -1,7 +1,8 @@
 "use client";
 
 import clsx from "clsx";
-import { BookOpenCheck, ListPlus, Pencil, Plus, Trash2 } from "lucide-react";
+import { BookOpenCheck, Gauge, ListPlus, Pencil, Plus, Trash2 } from "lucide-react";
+import Link from "next/link";
 import { useState } from "react";
 import { AsyncButton, Badge, Empty, ErrorBox, Field, Modal, PageHeader, Spinner, Toggle, useConfirm, useToast } from "@/components/ui";
 import ExportButton from "@/components/ExportButton";
@@ -104,6 +105,7 @@ export default function MenuPage() {
         subtitle="Categories, items, prices and availability"
         actions={
           <>
+            <Link href="/menu/engineering" className="btn-secondary"><Gauge size={16} /> Menu engineering</Link>
             <ExportButton filename="Menu" sheets={() => menuSheets(items ?? [])} disabled={!items?.length} />
             <button className="btn-secondary" onClick={() => setModsOpen(true)}><ListPlus size={16} /> Modifier groups</button>
             <button className="btn-secondary" onClick={() => setCatForm({ name: "", sort_order: (categories?.length ?? 0) + 1, is_active: true })}><Plus size={16} /> Category</button>
