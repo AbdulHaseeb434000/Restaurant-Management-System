@@ -55,6 +55,7 @@ ACTIONS: dict[str, str] = {
     "station.delete": "Kitchen station deleted",
     "proposal.approve": "AI proposal approved",
     "proposal.reject": "AI proposal rejected",
+    "ai.order_parse": "AI read a pasted order",
     "backup.restore": "Backup restored",
 }
 

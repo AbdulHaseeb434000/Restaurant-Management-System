@@ -2,9 +2,11 @@
 
 import clsx from "clsx";
 import {
+  AlertTriangle,
   ArrowRightLeft,
   Ban,
   ChefHat,
+  ClipboardPaste,
   CreditCard,
   LayoutGrid,
   ListOrdered,
@@ -24,13 +26,27 @@ import Link from "next/link";
 import { useRouter, useSearchParams } from "next/navigation";
 import { Suspense, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import ModifierPicker, { groupsForItem, ModifierLines, type PickedModifiers } from "@/components/ModifierPicker";
+import OrderPasteModal from "@/components/OrderPasteModal";
 import PaymentModal from "@/components/PaymentModal";
 import { Badge, Field, Modal, NumberStepper, PromptDialog, Spinner, StatusBadge, useConfirm, usePageTitle, useToast } from "@/components/ui";
 import { api } from "@/lib/api";
 import { useAuth } from "@/lib/auth";
 import { minutesSince, money, ORDER_TYPE_LABEL } from "@/lib/format";
 import { useApi } from "@/lib/hooks";
-import type { CashShift, Customer, DiningTable, MenuCategory, MenuItem, ModifierGroup, Order, OrderItem, OrderListItem, OrderType } from "@/lib/types";
+import type {
+  CashShift,
+  Customer,
+  DiningTable,
+  MenuCategory,
+  MenuItem,
+  ModifierGroup,
+  Order,
+  OrderItem,
+  OrderListItem,
+  OrderReadResult,
+  OrderReadUnmatched,
+  OrderType,
+} from "@/lib/types";
 
 interface DraftLine {
   key: string;
@@ -42,6 +58,8 @@ interface DraftLine {
   /** Chosen modifier options (size, add-ons...); price already includes their up-charges. */
   option_ids: number[];
   mods: PickedModifiers["labels"];
+  /** Set on lines the AI Order Assistant was unsure about: what the cashier should check. */
+  flag?: string;
 }
 
 const sameOptions = (a: number[], b: number[]) => a.length === b.length && [...a].sort().join(",") === [...b].sort().join(",");
@@ -90,6 +108,9 @@ function POS() {
   const [voidLine, setVoidLine] = useState<OrderItem | null>(null);
   const [noteLine, setNoteLine] = useState<DraftLine | null>(null);
   const [detailsOpen, setDetailsOpen] = useState(false);
+  const [pasteOpen, setPasteOpen] = useState(false);
+  /** Parts of the last pasted order the AI could not match, shown above the cart until dismissed. */
+  const [pasteIssues, setPasteIssues] = useState<OrderReadUnmatched[]>([]);
 
   const { data: categories } = useApi<MenuCategory[]>("/menu/categories");
   const { data: menu } = useApi<MenuItem[]>("/menu/items");
@@ -225,6 +246,39 @@ function POS() {
   const changeDraftQty = (key: string, delta: number) =>
     setDraft((d) => d.map((l) => (l.key === key ? { ...l, quantity: l.quantity + delta } : l)).filter((l) => l.quantity > 0));
 
+  /** Put what the AI Order Assistant read into the cart (unsaved), for the cashier to check and place. */
+  const applyPasted = (r: OrderReadResult) => {
+    const stamp = Date.now();
+    setDraft((d) => [
+      ...d,
+      ...r.lines.map((l, i) => ({
+        key: `ai-${l.menu_item_id}-${stamp}-${i}`,
+        menu_item_id: l.menu_item_id,
+        name: l.name,
+        price: l.unit_price,
+        quantity: l.quantity,
+        notes: l.notes,
+        option_ids: l.option_ids,
+        mods: l.modifiers,
+        flag: l.unsure ? l.unsure_reason || "the AI was not sure" : undefined,
+      })),
+    ]);
+    if (!order) {
+      if (r.order_type) setOrderType(r.order_type);
+      if (r.customer_name) setCustomerName(r.customer_name);
+      if (r.customer_phone) setCustomerPhone(r.customer_phone);
+      if (r.delivery_address) setAddress(r.delivery_address);
+      if (r.order_notes) setOrderNotes((n) => (n ? `${n}\n${r.order_notes}` : r.order_notes));
+    }
+    setPasteIssues(r.unmatched);
+    setPasteOpen(false);
+    const unsure = r.lines.filter((l) => l.unsure).length;
+    toast(
+      `Added ${r.lines.length} line(s) from the pasted text${unsure ? `, ${unsure} to check` : ""}${r.unmatched.length ? `, ${r.unmatched.length} not matched` : ""}. Review, then save or send.`,
+      unsure || r.unmatched.length ? "info" : "success",
+    );
+  };
+
   const run = async (fn: () => Promise<Order>, success?: string) => {
     setBusy(true);
     try {
@@ -319,6 +373,7 @@ function POS() {
     setAddress("");
     setOrderNotes("");
     setTableId(null);
+    setPasteIssues([]);
     router.replace("/pos");
     reloadTables();
     reloadOpen();
@@ -373,6 +428,11 @@ function POS() {
               >
                 {myShift ? myShift.shift_no : settings?.require_open_shift ? "Open a shift" : "No shift"}
               </Link>
+            )}
+            {editable && (
+              <button className="btn-secondary whitespace-nowrap" onClick={() => setPasteOpen(true)} title="Paste an order from WhatsApp or a phone note">
+                <ClipboardPaste size={16} /> <span className="hidden sm:inline">Paste order</span>
+              </button>
             )}
             <button className="btn-secondary whitespace-nowrap" onClick={() => setOpenListOpen(true)} title="Open / held orders">
               <ListOrdered size={16} /> Open
@@ -492,6 +552,26 @@ function POS() {
 
         {/* lines */}
         <div className="flex-1 overflow-y-auto">
+          {pasteIssues.length > 0 && (
+            <div className="m-2 rounded-lg border border-red-200 bg-red-50 p-2.5 text-xs text-red-800">
+              <div className="mb-1 flex items-center justify-between gap-2">
+                <span className="flex items-center gap-1 font-semibold">
+                  <AlertTriangle size={14} /> Not added from the pasted text ({pasteIssues.length})
+                </span>
+                <button className="rounded p-0.5 hover:bg-red-100" aria-label="Dismiss" onClick={() => setPasteIssues([])}>
+                  <X size={13} />
+                </button>
+              </div>
+              <ul className="space-y-0.5">
+                {pasteIssues.map((u, i) => (
+                  <li key={i}>
+                    “{u.source_text}”{u.reason && ` · ${u.reason}`}
+                    {u.candidates.length > 0 && ` · maybe ${u.candidates.map((c) => c.name).join(" or ")}`}
+                  </li>
+                ))}
+              </ul>
+            </div>
+          )}
           {lineCount === 0 && (
             <div className="flex h-full flex-col items-center justify-center p-8 text-center text-sm text-slate-400">
               <ShoppingBag size={36} className="mb-2" />
@@ -563,6 +643,11 @@ function POS() {
                     <Badge color="orange">NOT SAVED</Badge>
                     {l.notes && <span className="italic">“{l.notes}”</span>}
                   </div>
+                  {l.flag && (
+                    <div className="mt-0.5 flex items-start gap-1 text-xs font-medium text-amber-800">
+                      <AlertTriangle size={12} className="mt-0.5 shrink-0" /> Check: {l.flag}
+                    </div>
+                  )}
                 </div>
                 <div className="text-right text-sm font-medium">{money(l.price * l.quantity, false)}</div>
                 <div className="flex items-center gap-0.5">
@@ -831,6 +916,7 @@ function POS() {
           if (o) setVoidLine(null);
         }}
       />
+      <OrderPasteModal open={pasteOpen} onClose={() => setPasteOpen(false)} orderType={type} existingOrder={!!order} onApply={applyPasted} />
       <ModifierPicker
         item={picking}
         groups={pickingGroups}
