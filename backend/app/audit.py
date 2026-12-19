@@ -61,6 +61,7 @@ ACTIONS: dict[str, str] = {
     "alert.acknowledge": "Alert acknowledged",
     "alert.dismiss": "Alert dismissed",
     "alert.reopen": "Alert reopened",
+    "ai.menu_engineering": "AI menu engineering run",
     "backup.restore": "Backup restored",
 }
 

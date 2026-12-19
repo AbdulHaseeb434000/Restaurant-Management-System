@@ -15,6 +15,7 @@ import {
   ClipboardList,
   DatabaseBackup,
   FileClock,
+  Gauge,
   History,
   LayoutDashboard,
   LayoutGrid,
@@ -76,7 +77,10 @@ const NAV: { section: string; items: NavItem[] }[] = [
   },
   {
     section: "Menu",
-    items: [{ href: "/menu", label: "Menu Management", icon: BookOpen, roles: ["manager"] }],
+    items: [
+      { href: "/menu", label: "Menu Management", icon: BookOpen, roles: ["manager"] },
+      { href: "/menu/engineering", label: "Menu Engineering", icon: Gauge, roles: ["manager"] },
+    ],
   },
   {
     section: "Inventory",
@@ -133,6 +137,7 @@ const NAV_PERMS: Record<string, string[]> = {
   "/staff/time-clock": ["*"],
   "/staff/schedule": ["*"],
   "/menu": ["menu.manage"],
+  "/menu/engineering": ["reports.view", "ai.price_change"],
   "/inventory/stock": ["inventory.view", "inventory.manage"],
   "/inventory/items": ["inventory.manage"],
   "/inventory/purchase-orders": ["purchase_orders.edit", "purchase_orders.approve"],
