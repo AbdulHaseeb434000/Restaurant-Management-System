@@ -242,6 +242,41 @@ export default function SettingsPage() {
           />
         </div>
       </div>
+      <div className="card mt-6 p-5">
+        <h3 className="font-semibold">Online ordering (web chat and WhatsApp)</h3>
+        <p className="mb-4 text-sm text-slate-500">
+          Customers chat with an AI assistant at <span className="font-mono">/order</span> on this app&apos;s address (and on WhatsApp, once it is
+          set up on the server). It answers from your menu and these settings, builds the order, reads it back with the total and sends it
+          to the <Link href="/online-orders" className="text-brand-700 underline">Online Orders</Link> screen. Nothing reaches the kitchen
+          until a staff member accepts it. It needs an AI provider set up on the server. Save settings to apply.
+        </p>
+        <div className="space-y-3">
+          <Toggle
+            checked={form.online_ordering_enabled}
+            onChange={(v) => setForm({ ...form, online_ordering_enabled: v })}
+            label="Take orders by chat"
+          />
+          <Toggle
+            checked={form.online_ordering_takeaway}
+            onChange={(v) => setForm({ ...form, online_ordering_takeaway: v })}
+            label="Takeaway (customer collects)"
+          />
+          <Toggle
+            checked={form.online_ordering_delivery}
+            onChange={(v) => setForm({ ...form, online_ordering_delivery: v })}
+            label="Delivery (default delivery fee above)"
+          />
+        </div>
+        <Field label="Opening hours the assistant tells customers" className="mt-4">
+          <input
+            className="input"
+            maxLength={255}
+            placeholder="e.g. Every day 12:00 to 23:30, Friday from 14:00"
+            value={form.opening_hours}
+            onChange={(e) => set("opening_hours", e.target.value)}
+          />
+        </Field>
+      </div>
       <div className="card mt-6 grid gap-4 p-5 sm:grid-cols-3">
         <h3 className="font-semibold sm:col-span-3">Change my password</h3>
         <Field label="Current password"><input className="input" type="password" value={pw.current_password} onChange={(e) => setPw({ ...pw, current_password: e.target.value })} /></Field>

@@ -26,6 +26,10 @@ services:
       ANALYST_API: ${ANALYST_API:-}
       SANDBOX_URL: http://sandbox:8000
       SANDBOX_TOKEN: ${SANDBOX_TOKEN:-}
+      WHATSAPP_ACCESS_TOKEN: ${WHATSAPP_ACCESS_TOKEN:-}
+      WHATSAPP_PHONE_NUMBER_ID: ${WHATSAPP_PHONE_NUMBER_ID:-}
+      WHATSAPP_VERIFY_TOKEN: ${WHATSAPP_VERIFY_TOKEN:-}
+      WHATSAPP_APP_SECRET: ${WHATSAPP_APP_SECRET:-}
     depends_on:
       db:
         condition: service_healthy

@@ -240,7 +240,7 @@ def test_closed_by_default(client, admin, env, monkeypatch):
 
 
 def test_message_needs_a_valid_chat(client, online):
-    assert client.post(f"{PUB}/chat/message", json={"message": "hi"}).status_code == 401
+    assert client.post(f"{PUB}/chat/message", json={"message": "hi"}).status_code == 410
     assert client.post(f"{PUB}/chat/message", headers={"X-Chat-Token": "made-up"}, json={"message": "hi"}).status_code == 410
     assert client.get(f"{PUB}/chat/order", headers={"X-Chat-Token": "made-up"}).status_code == 410
 

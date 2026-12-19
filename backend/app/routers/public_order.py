@@ -62,7 +62,7 @@ class MessageIn(BaseModel):
 @router.post("/chat/message")
 async def send_message(body: MessageIn, request: Request, x_chat_token: str = Header(default="", max_length=200)):
     if not x_chat_token:
-        raise HTTPException(status_code=401, detail=EXPIRED)
+        raise HTTPException(status_code=410, detail=EXPIRED)
     try:
         r = await svc.handle_message("web", x_chat_token, body.message, ip=client_ip(request))
     except svc.ChatClosed:
