@@ -1,7 +1,7 @@
 "use client";
 
 import clsx from "clsx";
-import { Ban, BellOff, BellRing, CheckCheck, Flame, HandPlatter, Link2, Maximize, MonitorSmartphone, RefreshCw } from "lucide-react";
+import { AlarmClock, Ban, BellOff, BellRing, CheckCheck, Flame, HandPlatter, Link2, Maximize, MonitorSmartphone, RefreshCw } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 import { ModifierLines } from "@/components/ModifierPicker";
 import { AsyncButton, Empty, ErrorBox, Modal, PageHeader, Spinner, StatusBadge, Toggle, useConfirm, useToast } from "@/components/ui";
@@ -9,6 +9,31 @@ import { api, ApiError, getDeviceToken, setDeviceToken } from "@/lib/api";
 import { minutesSince, ORDER_TYPE_LABEL, timeOnly } from "@/lib/format";
 import { useApi } from "@/lib/hooks";
 import type { KitchenTicket, MenuItem, OrderItem, ThisDevice } from "@/lib/types";
+
+/** Tickets running late (Operations Monitor, backend app/ops_monitor.py). A paired screen sees only its stations. */
+interface KitchenDelays {
+  threshold_minutes: number;
+  late: { order_id: number; order_no: string; kot_no: number; label: string; station_name: string; minutes: number; items_waiting: number; severity: "warning" | "critical" }[];
+}
+
+function DelayBanner({ delays }: { delays: KitchenDelays | null }) {
+  if (!delays || !delays.late.length) return null;
+  const n = delays.late.length;
+  return (
+    <div className="mb-4 rounded-lg border border-red-300 bg-red-50 p-3 text-red-800" role="alert">
+      <div className="flex items-center gap-2 font-semibold">
+        <AlarmClock size={18} /> {n} ticket{n === 1 ? "" : "s"} running late (over {delays.threshold_minutes} min)
+      </div>
+      <div className="mt-2 flex flex-wrap gap-2">
+        {delays.late.map((t) => (
+          <span key={`${t.order_id}-${t.kot_no}-${t.station_name}`} className={clsx("rounded-full px-2.5 py-1 text-xs font-semibold", t.severity === "critical" ? "bg-red-600 text-white" : "bg-red-100 text-red-800")}>
+            {t.label} · KOT #{t.kot_no}{t.station_name ? ` · ${t.station_name}` : ""} · {t.minutes} min
+          </span>
+        ))}
+      </div>
+    </div>
+  );
+}
 
 export default function KitchenPage() {
   const toast = useToast();
@@ -20,6 +45,10 @@ export default function KitchenPage() {
   const seen = useRef<Set<string> | null>(null);
   const [, tick] = useState(0);
   const { screen, pairOpen, setPairOpen, onPaired, forget } = useScreenPairing(reload);
+  const { data: delays, reload: reloadDelays } = useApi<KitchenDelays>("/kitchen/delays", { screen: screen?.id }, { refreshMs: 30000 });
+  // ticket colours follow the late limit in Settings (amber at half of it); 20 minutes when it is off
+  const limit = delays?.threshold_minutes || 20;
+  const warnAt = Math.max(1, Math.floor(limit / 2));
 
   // chime when a ticket we have not seen before shows up
   useEffect(() => {
@@ -53,6 +82,7 @@ export default function KitchenPage() {
     try {
       await api.patch(`/kitchen/tickets/${t.order_id}/${t.kot_no}`, { status });
       reload();
+      reloadDelays();
     } catch (e) {
       toast((e as Error).message, "error");
     }
@@ -61,6 +91,7 @@ export default function KitchenPage() {
     try {
       await api.patch(`/kitchen/items/${i.id}`, { status });
       reload();
+      reloadDelays();
     } catch (e) {
       toast((e as Error).message, "error");
     }
@@ -105,6 +136,7 @@ export default function KitchenPage() {
         }
       />
       <ErrorBox message={error} />
+      <DelayBanner delays={delays} />
       {!data ? (
         <Spinner />
       ) : data.length === 0 ? (
@@ -119,7 +151,7 @@ export default function KitchenPage() {
                 key={`${t.order_id}-${t.kot_no}`}
                 className={clsx(
                   "card flex flex-col overflow-hidden border-t-4",
-                  allReady ? "border-t-emerald-500" : age >= 20 ? "border-t-red-500" : age >= 10 ? "border-t-amber-500" : "border-t-sky-500",
+                  allReady ? "border-t-emerald-500" : age >= limit ? "border-t-red-500" : age >= warnAt ? "border-t-amber-500" : "border-t-sky-500",
                 )}
               >
                 <div className="flex items-start justify-between border-b border-slate-100 p-3">
@@ -131,7 +163,7 @@ export default function KitchenPage() {
                       {t.order_no} · KOT #{t.kot_no} {t.customer_name && `· ${t.customer_name}`}
                     </div>
                   </div>
-                  <div className={clsx("text-right text-sm font-semibold", age >= 20 ? "text-red-600" : age >= 10 ? "text-amber-600" : "text-slate-600")}>
+                  <div className={clsx("text-right text-sm font-semibold", age >= limit ? "text-red-600" : age >= warnAt ? "text-amber-600" : "text-slate-600")}>
                     {age} min
                     <div className="text-xs font-normal text-slate-400">{timeOnly(t.sent_at)}</div>
                   </div>

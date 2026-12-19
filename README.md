@@ -39,8 +39,8 @@ A restaurant management app for dine-in, take-away and delivery. It covers a POS
 | **Expenses** | Operating expenses by category (rent, salaries, utilities, …). Used in the P&L. |
 | **Staff schedule** | Plan weekly shifts per person (time, break, position, note). New shifts are drafts until a manager publishes the week; staff only see published shifts. Copy last week as drafts, see planned hours per person and per day, and an estimated labour cost from each person's hourly rate (managers only). |
 | **Time clock** | Staff clock in and out, and start and end breaks, from the Time Clock page. Entries link to the rostered shift, flag late arrivals and early leaving (grace minutes in Settings) and list any cash shift opened while clocked in. Managers see who is on the clock, clock people in or out, correct or add entries with a reason (kept on the entry), approve hours, and get a timesheet with scheduled vs worked hours, weekly overtime and no-shows. Optional settings: only allow clock-in near a rostered shift, and only allow opening a till while clocked in. Work shifts are separate from cash shifts. |
-| **Users & roles** | Six built-in roles (admin, manager, cashier, waiter, kitchen, storekeeper) plus any you add. Admin edits what each role can do on **Roles & Permissions** (37 permissions in groups, including *Take reservations and run the waitlist*); changes apply on the user's next action. Admin always has everything; managing users, roles and backups stays admin-only. Every API endpoint and every screen checks permissions. |
-| **Audit log** | Price changes, modifier group changes (option up-charges), discounts, voids, reservation cancels and no-shows, cancels, reopens, removed payments, stock adjustments, PO approvals and cancels, cash shift close and review (over / short), user and role changes, settings changes, AI approvals and rejections, AI morning brief runs, AI menu engineering runs, and backup restores are recorded with who, when, and before / after values. Admin and manager read it on **Audit Log** with date, action, staff/AI and text filters. Entries can't be edited or deleted. |
+| **Users & roles** | Six built-in roles (admin, manager, cashier, waiter, kitchen, storekeeper) plus any you add. Admin edits what each role can do on **Roles & Permissions** (38 permissions in groups, including *Take reservations and run the waitlist*); changes apply on the user's next action. Admin always has everything; managing users, roles and backups stays admin-only. Every API endpoint and every screen checks permissions. |
+| **Audit log** | Price changes, modifier group changes (option up-charges), discounts, voids, reservation cancels and no-shows, cancels, reopens, removed payments, stock adjustments, PO approvals and cancels, cash shift close and review (over / short), user and role changes, settings changes, AI approvals and rejections, AI morning brief runs, AI menu engineering runs, loss prevention scans, alert acknowledgements, dismissals and reopens, and backup restores are recorded with who, when, and before / after values. Admin and manager read it on **Audit Log** with date, action, staff/AI and text filters. Entries can't be edited or deleted. |
 | **Settings** | Restaurant name, address and phone for receipts, currency, tax %, dine-in service charge %, default delivery fee and receipt footer. |
 
 ### Reports (26)
@@ -92,6 +92,20 @@ Each card has a button to the right screen: *Review AI Approvals*, *Ask the Inve
 - **Who:** permission *See the AI morning brief and refresh it* (managers by default, editable on Roles & Permissions). Each run is in the Audit Log as *AI morning brief run* (source: AI).
 - **Off or offline:** without `OPENAI_API_KEY` the section says AI Insights are off. If the provider can't be reached, the error is shown and the last good brief stays on screen.
 - **Setup:** the same `OPENAI_API_KEY`, `ANALYST_MODEL` (and `OPENAI_BASE_URL` / `ANALYST_API`) as Ask AI. `INSIGHTS_SCHEDULER=false` turns the automatic run off on a server (e.g. a second backend instance).
+
+### Loss Prevention & Operations Monitor ("Alerts", admin and manager)
+The **Alerts** screen lists findings for a manager to look at, each with a button to the right screen. Alerts are findings, not accusations, and they never change orders, stock or cash.
+
+- **Loss prevention scan** (every night at *Settings → Loss prevention & kitchen alerts → Nightly scan time*, default 05:00, for the day before; managers can also pick a day and press **Run scan**). Detection is done by the app, not the AI:
+  - **Discounts, voids/cancellations and removed payments** (refunds or corrections) per staff member, flagged by the *same rule as the morning brief* (2 or more, and at least double the person's daily average over the previous 28 days), so the two always agree. Removed payments are counted for whoever removed them, from the Audit Log.
+  - **Cash shifts** that closed over or short beyond the tolerance in Settings (short = urgent).
+  - **Ingredient variance** over the 7 days to the scanned day: theoretical use (dishes sold × recipes, plus add-on ingredients) against actual use. In *issue* mode actual use is what was issued to the kitchen (the Ingredient Usage Variance report's figure); in *recipe* mode it is what recipes deducted plus what adjustments took out (wastage, damage, consumption, count corrections). Flagged above the % in Settings (default 15%), the 5 biggest per scan, one alert per ingredient that moves on to the newest week while it is open.
+  - **Short-staffed peak hours:** orders started in each hour against the people on the published roster for that hour, flagged above the orders-per-person limit in Settings (default 8). Skipped on days with nobody on the roster.
+- **AI explanations (optional).** When an AI provider is set up, the **Loss Prevention Agent** adds one to three plain sentences to each new alert. It only sees the alert's own figures, and every number it writes is checked against them, like the morning brief; text with an unknown figure is sent back and then dropped. Without AI, or if the provider fails, the app's own summary is shown and detection works the same.
+- **Kitchen delays (live, no AI).** A ticket whose items at a station are still waiting longer than the limit in Settings (default 20 minutes, 0 = off) shows in a red banner on the **Kitchen Display** (a paired screen sees only its stations) and as an alert on the Alerts screen, urgent at twice the limit. It clears by itself once the station marks the items ready. Ticket colours on the KDS follow the same limit. Checked every minute and whenever the KDS or the Alerts screen loads.
+- **Handling alerts:** *Acknowledge*, *Dismiss* (a reason is required) or *Reopen*. Each action, and each scan, is in the Audit Log. Re-scanning a day updates its open alerts and leaves dismissed ones alone.
+- **Who:** permission *See and handle loss prevention and kitchen alerts* (managers by default, editable on Roles & Permissions). The KDS banner needs only *Use the kitchen display*.
+- **Setup:** nothing extra; the AI part uses the same `OPENAI_API_KEY` / `ANALYST_MODEL` / `OPENAI_BASE_URL` / `ANALYST_API` as Ask AI. `MONITOR_SCHEDULER=false` turns the nightly scan and the one-minute kitchen check off on a server.
 
 ### AI Order Assistant ("Paste order" on the POS, anyone who can take orders)
 
@@ -229,6 +243,7 @@ The tests cover the full dine-in flow (KOTs, partial and full voids, discounts, 
 | `SANDBOX_TOKEN` | *(empty)* | Optional shared secret between backend and sandbox (set the same value for both) |
 | `SANDBOX_TIMEOUT_SECONDS` | `20` | How long the backend waits for the sandbox |
 | `INSIGHTS_SCHEDULER` | `true` | Runs the AI morning brief at the time set in Settings (`false` = only manual refresh) |
+| `MONITOR_SCHEDULER` | `true` | Runs the nightly Loss Prevention scan and the one-minute kitchen delay check (`false` = only Run scan, and kitchen delays checked when the KDS or Alerts screen loads) |
 
 ## Project layout
 ```
@@ -246,9 +261,12 @@ backend/
     menu_engineering.py  menu engineering analysis (stars / steady sellers / puzzles / dogs) and its agent
     sandbox_client.py  calls the calculation sandbox for the analyst's run_calculation tool
     devices.py       device manager: online status, station routing, KDS pairing, ESC/POS printing (KOTs, test page)
+    staff_rules.py   the "unusual for this person" rule shared by the morning brief and Loss Prevention
+    loss_prevention.py  nightly Loss Prevention scan (deterministic detectors) + Loss Prevention Agent explanations
+    ops_monitor.py   Operations Monitor: late kitchen tickets per station, peak-hour staffing
     routers/         auth, settings, menu, tables, customers, orders (+KDS),
                      inventory, purchase_orders, shifts, expenses, reports (+dashboard), analyst, proposals,
-                     reservations, roles, audit_log, devices
+                     reservations, roles, audit_log, devices, alerts (+KDS delays)
     seed.py          admin/settings + demo data
   tests/             pytest API tests
 sandbox/             calculation sandbox for Ask AI: server.py (HTTP), runner.py (one locked job), tests/

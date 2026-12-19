@@ -76,6 +76,9 @@ CATALOG: list[Permission] = [
     Permission("ai.price_change", "Reports and AI", "Run the Pricing Agent and decide its price changes"),
     Permission("ai.insights", "Reports and AI", "See the AI morning brief and refresh it",
                "AI Insights on the dashboard: yesterday's results, stock to reorder and unusual voids, discounts or cash."),
+    Permission("alerts.view", "Reports and AI", "See and handle loss prevention and kitchen alerts",
+               "The Alerts screen: unusual voids, discounts, removed payments, cash over/short, ingredient variance, "
+               "late kitchen tickets and short-staffed hours. Acknowledge or dismiss alerts and run the scan."),
     Permission("audit.view", "Reports and AI", "See the audit log"),
     # Administration (admin only)
     Permission("users.manage", "Administration", "Manage users", "Only the admin role can have this."),
@@ -127,6 +130,7 @@ def _grants() -> dict[str, set[str]]:
         "ai.reorder": _STORE,
         "ai.price_change": ("manager",),
         "ai.insights": ("manager",),
+        "alerts.view": ("manager",),
         "audit.view": ("manager",),
     }
     out: dict[str, set[str]] = {r: set() for r in ("manager", "cashier", "waiter", "kitchen", "storekeeper")}

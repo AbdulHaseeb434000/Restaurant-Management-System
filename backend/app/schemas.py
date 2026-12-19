@@ -86,6 +86,11 @@ class SettingsBase(BaseModel):
     weekly_overtime_hours: Annotated[Decimal, Field(ge=0, le=168), PlainSerializer(lambda v: float(v), return_type=float, when_used="json")] = Decimal(48)
     insights_enabled: bool = True
     insights_time: str = Field(default="07:00", pattern=r"^([01]\d|2[0-3]):[0-5]\d$")
+    loss_scan_enabled: bool = True
+    loss_scan_time: str = Field(default="05:00", pattern=r"^([01]\d|2[0-3]):[0-5]\d$")
+    variance_alert_pct: Annotated[Decimal, Field(ge=0, le=1000), PlainSerializer(lambda v: float(v), return_type=float, when_used="json")] = Decimal(15)
+    kitchen_delay_minutes: int = Field(default=20, ge=0, le=240)
+    staffing_orders_per_person: Annotated[Decimal, Field(ge=0, le=1000), PlainSerializer(lambda v: float(v), return_type=float, when_used="json")] = Decimal(8)
 
 
 class SettingsOut(SettingsBase, ORM):
