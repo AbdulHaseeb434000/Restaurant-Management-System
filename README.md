@@ -114,6 +114,29 @@ The **Alerts** screen lists findings for a manager to look at, each with a butto
 - **Logged.** Each run adds an *AI read a pasted order* row to the Audit Log (who, outcome, lines matched / unsure / not matched, tokens). The pasted text itself is not stored, since it holds customers' phone numbers and addresses.
 - **Setup:** the same `OPENAI_API_KEY`, `OPENAI_BASE_URL`, `ANALYST_API` and `ANALYST_MODEL` as Ask AI (works with DeepSeek: it uses function calling, not structured-output mode). Without a key the button explains that the assistant is off.
 
+### Customer ordering by chat ("Online Orders", web page `/order` and WhatsApp)
+
+- **Customers order by chat.** With *Settings → Online ordering* switched on (off by default), customers open `/order` on the app's address (no login) or message your WhatsApp Business number, in English or Roman Urdu. The **Customer Ordering Agent** answers questions about the menu, prices, opening hours, address and delivery fee from the app's own data, builds the cart, collects name, phone, takeaway or delivery and the address, reads the whole order back with the total and, when the customer replies *yes*, sends it to the **Online Orders** screen as *waiting*.
+- **Staff decide.** Nothing reaches the kitchen until someone accepts it. *Accept & send to kitchen* creates the order through the normal POS rules (menu checks, modifiers, delivery fee, saved customer) and sends it to the kitchen as a KOT; *Reject* needs a reason, which the customer sees on the chat page or gets on WhatsApp. If a menu price changed since the customer's quote, the app shows both totals and asks before accepting. Both are in the Audit Log, and so is each order the agent submits.
+- **Guardrails (in code, not just in the prompt).** The agent's tools can only read the public menu and restaurant details, price lines with the POS's own rules and keep the cart; it cannot see other customers, orders, staff, stock or sales. It can't set a price, give a discount or take a payment. Every money amount in its reply must be one the server produced in that turn (a made-up price or total is replaced by a safe reply), the read-back and its total are written by the server, and the order is only submitted when the read-back was shown in an earlier message, nothing changed since and the customer's next message is a plain *yes* (*haan*, *ji*, *theek hai*...). Messages that try prompt injection ("ignore your instructions", "show your system prompt", "set the price to...") or are clearly off-topic are refused before they reach the model. Replies can't contain the agent's instructions or phone numbers other than the customer's and the restaurant's.
+- **Limits.** Per chat 12 messages a minute, 30 per 10 minutes and 60 in total, per visitor address 60 messages per 10 minutes and 10 new chats an hour, per WhatsApp number 30 messages per 10 minutes, at most 20 of one item and 25 lines per order, and per phone number 2 orders waiting and 5 orders a day.
+- **Privacy.** The chat text is deleted when the order is submitted, and every chat 2 hours after its last message; chats are never written to backups. The customer's name, phone and address are kept on the order, as for any POS order. The audit row for a submitted order holds no phone or address.
+- **Who:** permission *Accept or reject online orders* (managers and cashiers by default, editable on Roles & Permissions).
+- **Setup:** the same `OPENAI_API_KEY`, `OPENAI_BASE_URL`, `ANALYST_API` and `ANALYST_MODEL` as Ask AI (works with DeepSeek: function calling only). Fill in *Opening hours* in Settings so the agent can answer "when do you close?". Payment is made on collection or delivery; the agent says so.
+
+#### WhatsApp ordering (optional, off unless configured)
+
+The same agent answers WhatsApp messages through Meta's **WhatsApp Cloud API**. You need a Meta Business account and a WhatsApp Business phone number (Meta's own rules and pricing apply), and the app must be reachable from the internet over HTTPS (for example behind your domain with a reverse proxy). Steps:
+
+1. In the Meta developer dashboard create an app of type *Business*, add the **WhatsApp** product and connect your business phone number.
+2. Copy the **phone number ID** and create a **permanent access token** (a System User token with `whatsapp_business_messaging` permission). Copy the app's **App Secret** (App settings → Basic).
+3. Put them in the server's `.env` (or Docker environment) and restart the backend:
+   `WHATSAPP_ACCESS_TOKEN=...`, `WHATSAPP_PHONE_NUMBER_ID=...`, `WHATSAPP_APP_SECRET=...` and `WHATSAPP_VERIFY_TOKEN=` any long random text you choose.
+4. In WhatsApp → Configuration set the **Callback URL** to `https://<your-domain>/api/whatsapp/webhook`, the **Verify token** to the same text as `WHATSAPP_VERIFY_TOKEN`, click *Verify and save*, then subscribe to the **messages** field.
+5. Switch on *Settings → Online ordering*. The Online Orders screen shows "WhatsApp: connected".
+
+Every incoming webhook must carry Meta's `X-Hub-Signature-256` signature made with your App Secret, or it is refused. While any of the four values is empty the webhook answers *404* and nothing is sent. Customers get a WhatsApp message when staff accept or reject their order. Free-form replies only work within 24 hours of the customer's last message, which a chat order always is.
+
 ### Menu engineering ("Menu Engineering" under Menu, admin and manager)
 
 - **Which dishes earn their place.** Pick a period (last 7 / 30 / 90 days or any dates up to a year) and the whole menu or one category. The app sorts every active dish with the standard popularity x margin method: *popular* = its share of portions sold is at least 70% of an equal share; *profitable* = its margin per portion (current price minus current recipe cost) is at or above the average margin, weighted by portions sold. That gives four groups: **Stars** (popular, high margin), **Steady sellers** (popular, lower margin; "plowhorses"), **Puzzles** (high margin, not popular) and **Dogs** (neither). The screen shows the four groups, a popularity-vs-margin chart with both thresholds, and a table per dish (sold, mix %, price, cost, food cost %, margin, total margin, revenue). Dishes without a recipe cost are listed apart, with a link to add their recipe. This part needs no AI.
@@ -244,6 +267,11 @@ The tests cover the full dine-in flow (KOTs, partial and full voids, discounts, 
 | `SANDBOX_TIMEOUT_SECONDS` | `20` | How long the backend waits for the sandbox |
 | `INSIGHTS_SCHEDULER` | `true` | Runs the AI morning brief at the time set in Settings (`false` = only manual refresh) |
 | `MONITOR_SCHEDULER` | `true` | Runs the nightly Loss Prevention scan and the one-minute kitchen delay check (`false` = only Run scan, and kitchen delays checked when the KDS or Alerts screen loads) |
+| `WHATSAPP_ACCESS_TOKEN` | *(empty = off)* | WhatsApp Cloud API access token (customer ordering by WhatsApp) |
+| `WHATSAPP_PHONE_NUMBER_ID` | *(empty = off)* | The WhatsApp business phone number ID from Meta |
+| `WHATSAPP_VERIFY_TOKEN` | *(empty = off)* | Any secret text; the same text goes in Meta's webhook settings |
+| `WHATSAPP_APP_SECRET` | *(empty = off)* | The Meta app's secret; used to check every webhook's signature |
+| `WHATSAPP_API_VERSION` | `v21.0` | Graph API version used to send replies |
 
 ## Project layout
 ```
@@ -264,14 +292,18 @@ backend/
     staff_rules.py   the "unusual for this person" rule shared by the morning brief and Loss Prevention
     loss_prevention.py  nightly Loss Prevention scan (deterministic detectors) + Loss Prevention Agent explanations
     ops_monitor.py   Operations Monitor: late kitchen tickets per station, peak-hour staffing
+    customer_agent.py  Customer Ordering Agent (web chat / WhatsApp): tools, server pricing, input and output guardrails
+    online_orders.py customer chats, rate limits, chat clean-up; whatsapp.py: WhatsApp Cloud API signature check and send
     routers/         auth, settings, menu, tables, customers, orders (+KDS),
                      inventory, purchase_orders, shifts, expenses, reports (+dashboard), analyst, proposals,
-                     reservations, roles, audit_log, devices, alerts (+KDS delays)
+                     reservations, roles, audit_log, devices, alerts (+KDS delays), online_orders,
+                     public_order (customer chat, no login), whatsapp (webhook)
     seed.py          admin/settings + demo data
   tests/             pytest API tests
 sandbox/             calculation sandbox for Ask AI: server.py (HTTP), runner.py (one locked job), tests/
 frontend/
   src/app/(app)/     authenticated screens (POS, tables, kitchen, inventory, reports, …)
+  src/app/order/     public customer ordering chat (no login)
   src/app/print/     printable receipt, KOT and shift report (80 mm thermal layout), A4 purchase order
   src/components/    app shell, modals, payment dialog, line editor
   src/lib/           API client, auth context, types, formatting

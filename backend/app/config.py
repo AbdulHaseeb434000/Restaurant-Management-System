@@ -34,6 +34,12 @@ class Settings(BaseSettings):
     # Loss Prevention nightly scan and the kitchen delay monitor (every minute). False = only on demand
     # (the Alerts screen and the KDS still check kitchen delays whenever they load).
     monitor_scheduler: bool = True
+    # Customer ordering over WhatsApp (Meta WhatsApp Cloud API). Off unless all four are set; see README.
+    whatsapp_access_token: str = ""
+    whatsapp_phone_number_id: str = ""
+    whatsapp_verify_token: str = ""  # any secret string you also type into Meta's webhook settings
+    whatsapp_app_secret: str = ""  # the Meta app's secret, used to check each webhook's signature
+    whatsapp_api_version: str = "v21.0"
 
 
 settings = Settings()

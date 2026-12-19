@@ -42,6 +42,10 @@ export interface AppSettings {
   variance_alert_pct: number;
   kitchen_delay_minutes: number;
   staffing_orders_per_person: number;
+  online_ordering_enabled: boolean;
+  online_ordering_takeaway: boolean;
+  online_ordering_delivery: boolean;
+  opening_hours: string;
 }
 
 export interface RecipeLine {
@@ -856,4 +860,47 @@ export interface OrderReadResult {
   order_notes: string;
   lines: OrderReadLine[];
   unmatched: OrderReadUnmatched[];
+}
+
+// ------------------------------------------------------------------ online orders (customer chat)
+
+export interface OnlineOrderLine {
+  menu_item_id: number;
+  name: string;
+  quantity: number;
+  option_ids: number[];
+  modifiers: { group_name: string; option_name: string; price: number }[];
+  unit_price: number;
+  line_total: number;
+  notes: string;
+}
+
+export interface OnlineOrder {
+  id: number;
+  ref: string;
+  channel: "web" | "whatsapp";
+  status: "pending" | "accepted" | "rejected";
+  order_type: "takeaway" | "delivery";
+  customer_name: string;
+  customer_phone: string;
+  delivery_address: string;
+  notes: string;
+  lines: OnlineOrderLine[];
+  subtotal: number;
+  tax_amount: number;
+  delivery_fee: number;
+  total: number;
+  order_id: number | null;
+  order_no: string | null;
+  reject_reason: string;
+  decided_by: string | null;
+  decided_at: string | null;
+  created_at: string;
+}
+
+export interface OnlineOrdersSummary {
+  pending: number;
+  enabled: boolean;
+  ai_configured: boolean;
+  whatsapp_configured: boolean;
 }

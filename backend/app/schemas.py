@@ -91,6 +91,10 @@ class SettingsBase(BaseModel):
     variance_alert_pct: Annotated[Decimal, Field(ge=0, le=1000), PlainSerializer(lambda v: float(v), return_type=float, when_used="json")] = Decimal(15)
     kitchen_delay_minutes: int = Field(default=20, ge=0, le=240)
     staffing_orders_per_person: Annotated[Decimal, Field(ge=0, le=1000), PlainSerializer(lambda v: float(v), return_type=float, when_used="json")] = Decimal(8)
+    online_ordering_enabled: bool = False
+    online_ordering_takeaway: bool = True
+    online_ordering_delivery: bool = True
+    opening_hours: str = Field(default="", max_length=255)
 
 
 class SettingsOut(SettingsBase, ORM):

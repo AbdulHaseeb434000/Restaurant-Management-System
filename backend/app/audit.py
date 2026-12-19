@@ -62,6 +62,9 @@ ACTIONS: dict[str, str] = {
     "alert.dismiss": "Alert dismissed",
     "alert.reopen": "Alert reopened",
     "ai.menu_engineering": "AI menu engineering run",
+    "online_order.submit": "Customer placed an online order",
+    "online_order.accept": "Online order accepted",
+    "online_order.reject": "Online order rejected",
     "backup.restore": "Backup restored",
 }
 

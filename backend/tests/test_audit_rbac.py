@@ -54,7 +54,8 @@ def test_migration_seeds_the_same_defaults_as_the_code():
     from_migration: dict[str, set[str]] = {}
     versions = Path(__file__).resolve().parent.parent / "migrations" / "versions"
     for name in ("0007_audit_log_and_roles.py", "0009_reservations.py", "0010_device_manager.py",
-                 "0012_ai_insights.py", "0014_loss_prevention_alerts.py"):
+                 "0012_ai_insights.py", "0014_loss_prevention_alerts.py",
+                 "0015_online_ordering.py"):
         spec = importlib.util.spec_from_file_location(name[:-3], versions / name)
         mod = importlib.util.module_from_spec(spec)
         spec.loader.exec_module(mod)

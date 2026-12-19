@@ -7,6 +7,7 @@ from fastapi.middleware.cors import CORSMiddleware
 
 from . import insights as insights_service
 from . import loss_prevention, ops_monitor
+from . import online_orders as online_service
 from .backup import auto_backup_if_due
 from .config import settings
 from .database import SessionLocal
@@ -24,9 +25,11 @@ from .routers import (
     inventory,
     menu,
     menu_engineering,
+    online_orders,
     order_assistant,
     orders,
     proposals,
+    public_order,
     purchase_orders,
     reports,
     reservations,
@@ -34,6 +37,7 @@ from .routers import (
     shifts,
     staff,
     tables,
+    whatsapp,
 )
 from .routers import modifiers
 from .routers import settings as settings_router
@@ -93,6 +97,8 @@ async def _monitor_loop():
     def sync():
         with SessionLocal() as db:
             ops_monitor.sync_kitchen_alerts(db)
+        with SessionLocal() as db:
+            online_service.purge_old_chats(db)  # customer chat text is kept 2 hours at most
 
     while True:
         try:
@@ -116,7 +122,7 @@ app.add_middleware(
     allow_headers=["*"],
 )
 
-for r in (auth, roles, audit_log, alerts, analyst, backup, settings_router, menu, menu_engineering, modifiers, tables, customers, orders, order_assistant, inventory, purchase_orders, proposals, insights, shifts, staff, expenses, reports, reservations, devices):
+for r in (auth, roles, audit_log, alerts, analyst, backup, settings_router, menu, menu_engineering, modifiers, tables, customers, orders, order_assistant, online_orders, public_order, whatsapp, inventory, purchase_orders, proposals, insights, shifts, staff, expenses, reports, reservations, devices):
     app.include_router(r.router)
 
 
