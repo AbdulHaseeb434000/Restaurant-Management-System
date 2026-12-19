@@ -7,6 +7,7 @@ os.environ.setdefault(
 os.environ["SEED_DEMO_DATA"] = "false"
 os.environ["BACKUP_INTERVAL_HOURS"] = "0"
 os.environ["INSIGHTS_SCHEDULER"] = "false"  # tests call the scheduler directly
+os.environ["MONITOR_SCHEDULER"] = "false"
 os.environ["BACKUP_DIR"] = os.path.join(os.path.dirname(__file__), ".backups-test")
 
 import pytest  # noqa: E402

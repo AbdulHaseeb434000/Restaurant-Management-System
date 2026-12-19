@@ -37,12 +37,11 @@ from pydantic import BaseModel
 from sqlalchemy import select, text, update
 from sqlalchemy.orm import Session, selectinload
 
-from . import analyst, audit, proposals
+from . import analyst, audit, proposals, staff_rules
 from .config import settings
 from .database import SessionLocal
 from .insight_models import Insight, InsightRun
 from .models import InventoryItem, User
-from .routers.reports import REPORTS, execute_report
 from .utils import TZ, get_app_settings, today
 
 log = logging.getLogger("uvicorn.error")
@@ -52,7 +51,7 @@ AGENT_NAME = "Insights Agent"
 MAX_TURNS = 10
 MIN_INSIGHTS, MAX_INSIGHTS = 1, 6
 MAX_PUBLISH_ATTEMPTS = 3  # the third publish keeps the checked insights and drops the rest
-BASELINE_DAYS = 28  # a staff member's "usual" is their daily average over this many days before yesterday
+BASELINE_DAYS = staff_rules.BASELINE_DAYS  # a staff member's "usual" is their daily average over these days
 STALE_RUN_MINUTES = 15  # a run still "running" after this long was interrupted (e.g. a restart)
 MAX_SCHEDULED_ATTEMPTS = 3  # failed scheduled runs per morning before giving up until tomorrow
 RETRY_MINUTES = 30
@@ -172,8 +171,7 @@ def _pct(new: float, old: float) -> float | None:
 
 
 def _report(key: str, d_from: date | None, d_to: date | None) -> dict:
-    with analyst.read_only_session() as db:
-        return execute_report(db, REPORTS[key], d_from, d_to)
+    return staff_rules.report(key, d_from, d_to)
 
 
 def _day_sales(d: date) -> dict:
@@ -236,67 +234,13 @@ def stock_to_reorder_data() -> dict:
     }
 
 
-def _by_staff(rows: list[dict], staff_key: str, value_key: str) -> dict[str, dict]:
-    out: dict[str, dict] = {}
-    for r in rows:
-        s = out.setdefault(r.get(staff_key) or "-", {"count": 0, "value": 0.0})
-        s["count"] += 1
-        s["value"] += float(r.get(value_key) or 0)
-    return out
-
-
-def _compare_staff(yesterday: dict[str, dict], baseline: dict[str, dict]) -> list[dict]:
-    out = []
-    for staff, cur in yesterday.items():
-        base = baseline.get(staff, {"count": 0, "value": 0.0})
-        avg_count = round(base["count"] / BASELINE_DAYS, 2)
-        avg_value = round(base["value"] / BASELINE_DAYS, 2)
-        value = round(cur["value"], 2)
-        times = round(value / avg_value, 1) if avg_value else None
-        # unusual: several of them, and at least double the person's usual day (or no history at all)
-        flagged = cur["count"] >= 2 and (avg_value == 0 or value >= 2 * avg_value)
-        out.append({
-            "staff": staff, "count": cur["count"], "value": value,
-            "usual_daily_count": avg_count, "usual_daily_value": avg_value,
-            "times_usual_value": times, "flagged": flagged,
-            "why": ("no such entries in the previous 28 days" if flagged and avg_value == 0
-                    else f"{times}x their usual daily value" if flagged else ""),
-        })
-    out.sort(key=lambda r: (-int(r["flagged"]), -r["value"]))
-    return out
+# The staff rule lives in app/staff_rules.py so Loss Prevention flags exactly the same people.
+_by_staff = staff_rules.by_staff
+_compare_staff = staff_rules.compare_staff
 
 
 def staff_exceptions_data(brief_date: date) -> dict:
-    y = brief_date - timedelta(days=1)
-    b_from, b_to = y - timedelta(days=BASELINE_DAYS), y - timedelta(days=1)
-    disc_y = _report("discounts", y, y).get("rows") or []
-    disc_b = _report("discounts", b_from, b_to).get("rows") or []
-    canc_y = _report("cancellations", y, y).get("rows") or []
-    canc_b = _report("cancellations", b_from, b_to).get("rows") or []
-    shifts = _report("shift-closings", y, y).get("rows") or []
-    with analyst.read_only_session() as db:
-        tolerance = _num(get_app_settings(db).shift_variance_tolerance)
-    cash = [
-        {"shift_no": s["shift_no"], "cashier": s["cashier"], "status": s["status"],
-         "expected_cash": s["expected_cash"], "counted_cash": s["counted_cash"],
-         "over_short": s["variance"], "over_short_abs": None if s["variance"] is None else abs(s["variance"]),
-         "result": ("not counted yet" if s["variance"] is None else "over" if s["variance"] > 0
-                    else "short" if s["variance"] < 0 else "exact"),
-         "flagged": s["flag"] == "Check" or (s["variance"] is not None and abs(s["variance"]) > tolerance)}
-        for s in shifts
-    ]
-    return {
-        "date": y.isoformat(),
-        "baseline": {"date_from": b_from.isoformat(), "date_to": b_to.isoformat(), "days": BASELINE_DAYS},
-        "discounts_by_staff": _compare_staff(_by_staff(disc_y, "staff", "discount"), _by_staff(disc_b, "staff", "discount")),
-        "voids_and_cancellations_by_order_taker": _compare_staff(
-            _by_staff(canc_y, "staff", "value"), _by_staff(canc_b, "staff", "value")),
-        "cash_shifts": cash,
-        "cash_tolerance": tolerance,
-        "notes": "staff in discounts is who took the order; voids and cancellations are grouped by the order taker. "
-                 "flagged = unusual by the app's rule (2 or more, and at least double their usual day). "
-                 "A cash shift is flagged when its over/short is above the allowed tolerance in Settings.",
-    }
+    return staff_rules.staff_exceptions_for_day(brief_date - timedelta(days=1))
 
 
 # --------------------------------------------------------------------------- agent

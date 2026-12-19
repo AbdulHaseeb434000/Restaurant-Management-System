@@ -87,6 +87,16 @@ class AppSetting(Base):
     # AI morning brief: run the Insights Agent each day at insights_time (HH:MM, business timezone)
     insights_enabled: Mapped[bool] = mapped_column(Boolean, default=True, server_default=true())
     insights_time: Mapped[str] = mapped_column(String(5), default="07:00", server_default="07:00")
+    # Loss Prevention and Operations Monitor (app/loss_prevention.py, app/ops_monitor.py)
+    #   loss_scan_enabled / loss_scan_time - scan the day before every night at this time (HH:MM)
+    #   variance_alert_pct        - flag an ingredient used this % more than recipes x sales (0 = off)
+    #   kitchen_delay_minutes     - a kitchen ticket waiting longer than this is late (0 = off)
+    #   staffing_orders_per_person - a busy hour with more orders per rostered person than this is short-staffed
+    loss_scan_enabled: Mapped[bool] = mapped_column(Boolean, default=True, server_default=true())
+    loss_scan_time: Mapped[str] = mapped_column(String(5), default="05:00", server_default="05:00")
+    variance_alert_pct: Mapped[Decimal] = mapped_column(Numeric(6, 2), default=15, server_default="15")
+    kitchen_delay_minutes: Mapped[int] = mapped_column(Integer, default=20, server_default="20")
+    staffing_orders_per_person: Mapped[Decimal] = mapped_column(Numeric(6, 2), default=8, server_default="8")
 
 
 # --------------------------------------------------------------------------- menu

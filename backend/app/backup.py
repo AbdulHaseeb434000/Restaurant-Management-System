@@ -20,6 +20,7 @@ from . import models  # noqa: F401  (registers tables)
 from . import reservation_models  # noqa: F401  (registers reservation / waitlist tables)
 from . import device_models  # noqa: F401  (registers device manager tables)
 from . import insight_models  # noqa: F401  (registers AI insights tables)
+from . import alert_models  # noqa: F401  (registers loss prevention / operations alert tables)
 from .config import settings
 from .database import Base, engine
 

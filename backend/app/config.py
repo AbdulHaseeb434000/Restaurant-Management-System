@@ -31,6 +31,9 @@ class Settings(BaseSettings):
     sandbox_timeout_seconds: float = 20
     # AI morning brief scheduler (the time is set on the Settings screen). False = only manual refreshes.
     insights_scheduler: bool = True
+    # Loss Prevention nightly scan and the kitchen delay monitor (every minute). False = only on demand
+    # (the Alerts screen and the KDS still check kitchen delays whenever they load).
+    monitor_scheduler: bool = True
 
 
 settings = Settings()

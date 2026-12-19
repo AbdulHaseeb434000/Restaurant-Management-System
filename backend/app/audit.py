@@ -57,6 +57,10 @@ ACTIONS: dict[str, str] = {
     "proposal.reject": "AI proposal rejected",
     "ai_insights.run": "AI morning brief run",
     "ai.order_parse": "AI read a pasted order",
+    "loss_scan.run": "Loss prevention scan run",
+    "alert.acknowledge": "Alert acknowledged",
+    "alert.dismiss": "Alert dismissed",
+    "alert.reopen": "Alert reopened",
     "backup.restore": "Backup restored",
 }
 
