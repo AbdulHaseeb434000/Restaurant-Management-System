@@ -5,6 +5,7 @@ from contextlib import asynccontextmanager, suppress
 from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
 
+from . import insights as insights_service
 from .backup import auto_backup_if_due
 from .config import settings
 from .database import SessionLocal
@@ -17,6 +18,7 @@ from .routers import (
     customers,
     devices,
     expenses,
+    insights,
     inventory,
     menu,
     order_assistant,
@@ -42,9 +44,13 @@ async def lifespan(_: FastAPI):
     run_migrations()
     with SessionLocal() as db:
         seed(db, demo=settings.seed_demo_data)
-    task = asyncio.create_task(_auto_backup_loop()) if settings.backup_interval_hours > 0 else None
+    tasks = []
+    if settings.backup_interval_hours > 0:
+        tasks.append(asyncio.create_task(_auto_backup_loop()))
+    if settings.insights_scheduler:
+        tasks.append(asyncio.create_task(_insights_loop()))
     yield
-    if task:
+    for task in tasks:
         task.cancel()
         with suppress(asyncio.CancelledError):
             await task
@@ -61,6 +67,18 @@ async def _auto_backup_loop():
         await asyncio.sleep(15 * 60)
 
 
+async def _insights_loop():
+    """Run the AI morning brief once a day at the time set in Settings (see app/insights.py)."""
+    log = logging.getLogger("uvicorn.error")
+    await asyncio.sleep(45)  # let startup settle
+    while True:
+        try:
+            await insights_service.scheduled_run_if_due()
+        except Exception:  # never let the brief take the app down
+            log.exception("AI morning brief scheduler failed")
+        await asyncio.sleep(60)
+
+
 app = FastAPI(title="Restaurant Management System", version="1.0.0", lifespan=lifespan)
 
 app.add_middleware(
@@ -71,7 +89,7 @@ app.add_middleware(
     allow_headers=["*"],
 )
 
-for r in (auth, roles, audit_log, analyst, backup, settings_router, menu, modifiers, tables, customers, orders, order_assistant, inventory, purchase_orders, proposals, shifts, staff, expenses, reports, reservations, devices):
+for r in (auth, roles, audit_log, analyst, backup, settings_router, menu, modifiers, tables, customers, orders, order_assistant, inventory, purchase_orders, proposals, insights, shifts, staff, expenses, reports, reservations, devices):
     app.include_router(r.router)
 
 

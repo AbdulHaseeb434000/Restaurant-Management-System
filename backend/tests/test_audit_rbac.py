@@ -53,7 +53,8 @@ def test_migration_seeds_the_same_defaults_as_the_code():
     # 0007 seeds the first defaults; later migrations add grants for permissions they introduce
     from_migration: dict[str, set[str]] = {}
     versions = Path(__file__).resolve().parent.parent / "migrations" / "versions"
-    for name in ("0007_audit_log_and_roles.py", "0009_reservations.py", "0010_device_manager.py"):
+    for name in ("0007_audit_log_and_roles.py", "0009_reservations.py", "0010_device_manager.py",
+                 "0012_ai_insights.py"):
         spec = importlib.util.spec_from_file_location(name[:-3], versions / name)
         mod = importlib.util.module_from_spec(spec)
         spec.loader.exec_module(mod)

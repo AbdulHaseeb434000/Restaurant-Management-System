@@ -29,6 +29,8 @@ class Settings(BaseSettings):
     sandbox_url: str = ""
     sandbox_token: str = ""
     sandbox_timeout_seconds: float = 20
+    # AI morning brief scheduler (the time is set on the Settings screen). False = only manual refreshes.
+    insights_scheduler: bool = True
 
 
 settings = Settings()

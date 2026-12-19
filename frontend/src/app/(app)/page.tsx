@@ -3,9 +3,11 @@
 import { AlertTriangle, ChefHat, CircleDollarSign, LayoutGrid, Receipt, ShoppingBag, Truck, Users } from "lucide-react";
 import Link from "next/link";
 import { Bar, BarChart, CartesianGrid, ResponsiveContainer, Tooltip, XAxis, YAxis } from "recharts";
+import AiInsights from "@/components/AiInsights";
 import ExportButton from "@/components/ExportButton";
 import { ErrorBox, PageHeader, Spinner, StatCard } from "@/components/ui";
 import { money, ORDER_TYPE_LABEL, titleCase } from "@/lib/format";
+import { useAuth } from "@/lib/auth";
 import { useApi } from "@/lib/hooks";
 
 interface Dashboard {
@@ -29,6 +31,7 @@ interface Dashboard {
 }
 
 export default function DashboardPage() {
+  const { can } = useAuth();
   const { data, error } = useApi<Dashboard>("/dashboard", undefined, { refreshMs: 30000 });
   if (error) return <ErrorBox message={error} />;
   if (!data) return <Spinner />;
@@ -98,6 +101,8 @@ export default function DashboardPage() {
           </>
         }
       />
+
+      {can("ai.insights") && <AiInsights />}
 
       <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-4">
         <StatCard label="Sales today" value={money(data.sales_today)} sub={`${data.orders_today} completed orders`} icon={<CircleDollarSign size={20} />} tone="green" />
