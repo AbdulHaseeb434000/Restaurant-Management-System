@@ -310,3 +310,196 @@ def _print_safely(order_id: int, kot_no: int) -> None:
     except Exception:
         log.exception("KOT printing failed")
 
+
+
+# --------------------------------------------------------------------------- receipts and shift reports
+#
+# The POS asks the server to print a receipt or an X/Z shift report on the network receipt printer.
+# Unlike KOTs this happens in the request, so the till learns at once whether it printed and can fall
+# back to the browser's print dialog when there is no network printer or it can't be reached.
+
+def receipt_printer(db: Session, device_id: int | None = None) -> Device | None:
+    """The network receipt printer to use: the one asked for, else the first active one by name."""
+    stmt = select(Device).where(Device.kind == "receipt_printer", Device.is_active.is_(True), Device.connection == "network")
+    if device_id is not None:
+        stmt = stmt.where(Device.id == device_id)
+    for d in db.scalars(stmt.order_by(Device.name, Device.id)).all():
+        if is_network(d):
+            return d
+    return None
+
+
+def _amt(v) -> str:
+    return f"{float(v or 0):,.2f}"
+
+
+def _row(left: str, right: str, width: int) -> bytes:
+    """`left` on the left and `right` flush right; a long `left` wraps and `right` sits on its last line."""
+    room = max(8, width - len(right) - 1)
+    parts = textwrap.wrap(left, width=room) or [""]
+    out = b"".join(_txt(p) + b"\n" for p in parts[:-1])
+    return out + _txt(parts[-1].ljust(width - len(right)) + right + "\n")
+
+
+def _rule(width: int, ch: str = "-") -> bytes:
+    return _txt(ch * width + "\n")
+
+
+def _header(settings, width: int) -> bytes:
+    out = INIT + CENTER + BOLD_ON + BIG + _lines(settings.restaurant_name or "Restaurant", width // 2) + NORMAL + BOLD_OFF
+    if settings.address:
+        out += _lines(settings.address, width)
+    if settings.phone:
+        out += _lines(f"Tel: {settings.phone}", width)
+    return out
+
+
+def _local(dt: datetime | None) -> str:
+    return dt.astimezone(TZ).strftime("%d %b %Y %H:%M") if dt else "-"
+
+
+def _rate(v) -> str:
+    return f"{float(v or 0):g}"
+
+
+def receipt_bytes(order: Order, settings, paper_width: int, open_drawer: bool = False) -> bytes:
+    """An ESC/POS customer receipt (or unpaid bill) laid out like the browser receipt page."""
+    w = columns(paper_width)
+    out = _header(settings, w) + _rule(w)
+    out += BOLD_ON + _txt("SALES RECEIPT\n" if order.status == "completed" else "BILL (UNPAID)\n") + BOLD_OFF + LEFT
+    out += _lines(f"Order: {order.order_no}", w) + _lines(f"Date: {_local(order.created_at)}", w)
+    kind = {"dine_in": "Dine-in", "takeaway": "Takeaway", "delivery": "Delivery"}.get(order.order_type, order.order_type.title())
+    out += _lines(f"Type: {kind}" + (f" - Table {order.table.name}" if order.table else ""), w)
+    if order.order_type == "dine_in":
+        out += _lines(f"Guests: {order.guests}", w)
+    if order.customer_name:
+        out += _lines(f"Customer: {order.customer_name}", w)
+    if order.customer_phone:
+        out += _lines(f"Phone: {order.customer_phone}", w)
+    if order.delivery_address:
+        out += _lines(f"Address: {order.delivery_address}", w)
+    if order.created_by:
+        out += _lines(f"Served by: {order.created_by.full_name}", w)
+    out += _rule(w) + _row("Item", "Amount", w) + _rule(w)
+
+    # identical lines fired in separate KOTs are printed once, as on the browser receipt
+    grouped: dict[tuple, dict] = {}
+    for i in order.items:
+        if i.status == "cancelled":
+            continue
+        mods = tuple((m.group_name, m.option_name, m.price) for m in i.modifiers)
+        key = (i.menu_item_id, i.unit_price, mods)
+        g = grouped.setdefault(key, {"name": i.name, "mods": mods, "unit": i.unit_price, "qty": 0, "total": 0})
+        g["qty"] += i.quantity
+        g["total"] += i.line_total
+    for g in grouped.values():
+        out += _row(f"{g['qty']} x {g['name']}", _amt(g["total"]), w)
+        for _group, option, price in g["mods"]:
+            out += _lines(f"+ {option}" + (f" ({_amt(price)})" if price else ""), w, "    ")
+        if g["qty"] > 1:
+            out += _txt(f"    @ {_amt(g['unit'])}\n")
+
+    out += _rule(w) + _row("Subtotal", _amt(order.subtotal), w)
+    if order.discount_amount and order.discount_amount > 0:
+        label = f"Discount ({_rate(order.discount_value)}%)" if order.discount_type == "percent" else "Discount"
+        out += _row(label, "-" + _amt(order.discount_amount), w)
+    if order.service_charge and order.service_charge > 0:
+        out += _row(f"Service ({_rate(settings.service_charge_rate)}%)", _amt(order.service_charge), w)
+    if order.tax_amount and order.tax_amount > 0:
+        out += _row(f"Tax ({_rate(settings.tax_rate)}%)", _amt(order.tax_amount), w)
+    if order.delivery_fee and order.delivery_fee > 0:
+        out += _row("Delivery fee", _amt(order.delivery_fee), w)
+    out += _rule(w, "=") + BOLD_ON + _row("TOTAL", f"{settings.currency} {_amt(order.total)}".strip(), w) + BOLD_OFF
+    for p in order.payments:
+        out += _row(f"Paid ({p.method.title()})", _amt(p.amount), w)
+    due = (order.total or 0) - (order.paid_amount or 0)
+    if due > 0:
+        out += BOLD_ON + _row("Balance due", _amt(due), w) + BOLD_OFF
+    out += _rule(w)
+    if settings.receipt_footer:
+        out += CENTER + _lines(settings.receipt_footer, w) + LEFT
+    out += CUT
+    if open_drawer:
+        out += DRAWER
+    return out
+
+
+def shift_report_bytes(s: dict, settings, paper_width: int) -> bytes:
+    """An ESC/POS X report (shift still open) or Z report (closed), from shifts.shift_summary()."""
+    w = columns(paper_width)
+    hidden = "hidden"
+
+    def money_or_hidden(v) -> str:
+        return hidden if v is None else _amt(v)
+
+    is_open = s["status"] == "open"
+    out = INIT + CENTER + BOLD_ON + BIG + _lines(settings.restaurant_name or "Restaurant", w // 2) + NORMAL
+    out += _rule(w) + _txt("SHIFT X REPORT (OPEN)\n" if is_open else "SHIFT CLOSING (Z) REPORT\n") + BOLD_OFF + LEFT
+    out += _lines(f"Shift: {s['shift_no']}", w) + _lines(f"Cashier: {s['user_name']}", w)
+    out += _lines(f"Opened: {_local(s['opened_at'])}", w)
+    if s.get("closed_at"):
+        by = s.get("closed_by_name")
+        out += _lines(f"Closed: {_local(s['closed_at'])}" + (f" by {by}" if by and by != s["user_name"] else ""), w)
+    if not is_open:
+        out += _lines(f"Status: {s['status'].upper()}", w)
+    out += _txt(f"Printed: {_local(now())}\n")
+
+    out += _rule(w) + BOLD_ON + _txt("Sales taken\n") + BOLD_OFF
+    out += _row("Cash", money_or_hidden(s["cash_sales"]), w) + _row("Card", _amt(s["card_sales"]), w)
+    out += _row("Online", _amt(s["online_sales"]), w)
+    out += BOLD_ON + _row("Total", money_or_hidden(s["total_sales"]), w) + BOLD_OFF
+    out += _row("Payments / orders", f"{s['payment_count']} / {s['order_count']}", w)
+    out += _row("Discounts given", _amt(s["discount_total"]), w)
+    out += _row(f"Voided items ({s['void_count']})", _amt(s["void_value"]), w)
+
+    out += _rule(w) + BOLD_ON + _txt("Cash drawer\n") + BOLD_OFF
+    out += _row("Opening float", _amt(s["opening_float"]), w)
+    out += _row("+ Cash sales", money_or_hidden(s["cash_sales"]), w) + _row("+ Pay-ins", _amt(s["pay_ins"]), w)
+    out += _row("- Pay-outs", _amt(s["pay_outs"]), w) + _row("- Drops to safe", _amt(s["drops"]), w)
+    out += _row("- Cash refunds", _amt(s["cash_refunds"]), w) + _rule(w)
+    out += BOLD_ON + _row("Expected cash", money_or_hidden(s["expected_cash"]), w)
+    if s.get("counted_cash") is not None:
+        out += _row("Counted cash", _amt(s["counted_cash"]), w)
+    v = s.get("variance")
+    if v is not None:
+        out += _row("OVER" if v > 0 else "SHORT" if v < 0 else "Balanced", _amt(v), w)
+    out += BOLD_OFF
+    if s.get("over_tolerance"):
+        out += CENTER + BOLD_ON + _lines("** OUTSIDE ALLOWED DIFFERENCE **", w) + BOLD_OFF + LEFT
+
+    if s.get("denominations"):
+        out += _rule(w) + BOLD_ON + _txt("Count\n") + BOLD_OFF
+        for d in s["denominations"]:
+            out += _row(f"{_amt(d['value'])} x {d['count']}", _amt(d["value"] * d["count"]), w)
+    if s.get("movements"):
+        labels = {"pay_in": "Pay-in", "pay_out": "Pay-out", "drop": "Drop to safe", "refund": "Cash refund"}
+        out += _rule(w) + BOLD_ON + _txt("Cash in / out\n") + BOLD_OFF
+        for m in s["movements"]:
+            when = m["created_at"].astimezone(TZ).strftime("%H:%M") if m.get("created_at") else ""
+            label = labels.get(m["movement_type"], m["movement_type"].replace("_", " ").title())
+            out += _row(f"{label} {when}", _amt(m["amount"]), w)
+            if m.get("reason"):
+                out += _lines(m["reason"], w, "  ")
+
+    notes = [("Opening note", s.get("opening_notes")), ("Closing note", s.get("closing_notes")), ("Review", s.get("review_notes"))]
+    if any(n for _, n in notes):
+        out += _rule(w)
+        for label, n in notes:
+            if n:
+                out += _lines(f"{label}: {n}", w)
+    if s.get("reviewed_by_name"):
+        out += _lines(f"Reviewed by {s['reviewed_by_name']}, {_local(s.get('reviewed_at'))}", w)
+    out += _rule(w) + _txt("\n") + _row("Cashier ________", "Manager ________", w)
+    return out + CUT
+
+
+def print_on(d: Device, data: bytes, copies: int = 1, drawer: bytes = b"") -> str:
+    """Send a job (and its copies) to a network printer and keep the result on the device.
+    `drawer` (the cash drawer pulse) goes with the first copy only. Returns "" or an error."""
+    err = ""
+    for n in range(max(1, copies)):
+        err = send_raw(d.host, default_port(d), data + (drawer if n == 0 else b""))
+        if err:
+            break
+    record_result(d, err)
+    return err

@@ -9,7 +9,7 @@ import { useApi } from "@/lib/hooks";
 import type { Device, DeviceConnection, DeviceKind, DeviceStatus, KitchenStation, MenuCategory } from "@/lib/types";
 
 const KINDS: { key: DeviceKind; label: string; hint: string }[] = [
-  { key: "receipt_printer", label: "Receipt printer", hint: "Bills and receipts at the counter." },
+  { key: "receipt_printer", label: "Receipt printer", hint: "Bills, receipts and shift reports at the counter. On the network, the first active one by name is used." },
   { key: "kitchen_printer", label: "Kitchen printer", hint: "Prints KOTs for its stations when orders are sent to the kitchen." },
   { key: "kds_screen", label: "KDS screen", hint: "A tablet or TV showing the Kitchen Display, paired with a code." },
   { key: "card_reader", label: "Card reader", hint: "Payment terminal. The app checks it is reachable; amounts are still keyed on the terminal." },

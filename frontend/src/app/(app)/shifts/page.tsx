@@ -3,6 +3,7 @@
 import clsx from "clsx";
 import { ArrowDownToLine, ArrowUpFromLine, CheckCircle2, Eye, Landmark, Lock, PlayCircle, Printer, Wallet } from "lucide-react";
 import { useMemo, useState } from "react";
+import { usePrint } from "@/components/PrintProvider";
 import { AsyncButton, Badge, Empty, ErrorBox, Field, Modal, PageHeader, Spinner, StatCard, StatusBadge, useToast } from "@/components/ui";
 import { api } from "@/lib/api";
 import { useAuth } from "@/lib/auth";
@@ -12,10 +13,6 @@ import { DENOMINATIONS, MOVEMENT_LABEL } from "@/lib/shifts";
 import type { CashShift } from "@/lib/types";
 
 type MoveType = "pay_in" | "pay_out" | "drop";
-
-function printShift(id: number) {
-  window.open(`/print/shift/${id}`, "_blank", "width=420,height=720");
-}
 
 function Variance({ value }: { value: number | null }) {
   if (value == null) return <span className="text-slate-400">-</span>;
@@ -29,6 +26,7 @@ function Variance({ value }: { value: number | null }) {
 }
 
 export default function ShiftsPage() {
+  const print = usePrint();
   const { can, user } = useAuth();
   const isManager = can("shifts.manage");
   const current = useApi<CashShift | null>("/shifts/current");
@@ -104,7 +102,7 @@ export default function ShiftsPage() {
                   <td><StatusBadge status={s.status} /></td>
                   <td className="whitespace-nowrap text-right">
                     <button className="btn-ghost btn-sm" onClick={() => setViewId(s.id)} title="View"><Eye size={16} /></button>
-                    <button className="btn-ghost btn-sm" onClick={() => printShift(s.id)} title="Print report"><Printer size={16} /></button>
+                    <button className="btn-ghost btn-sm" onClick={() => print.shift(s.id)} title="Print report"><Printer size={16} /></button>
                   </td>
                 </tr>
               ))}
@@ -157,6 +155,7 @@ function OpenShift({ onOpened }: { onOpened: () => Promise<void> }) {
 // --------------------------------------------------------------------------- current shift
 
 function CurrentShift({ shift, onChange }: { shift: CashShift; onChange: () => Promise<void> }) {
+  const print = usePrint();
   const [moving, setMoving] = useState<MoveType | null>(null);
   const [closing, setClosing] = useState(false);
   const [result, setResult] = useState<CashShift | null>(null);
@@ -172,7 +171,7 @@ function CurrentShift({ shift, onChange }: { shift: CashShift; onChange: () => P
           <button className="btn-secondary" onClick={() => setMoving("pay_in")}><ArrowDownToLine size={16} /> Pay in</button>
           <button className="btn-secondary" onClick={() => setMoving("pay_out")}><ArrowUpFromLine size={16} /> Pay out</button>
           <button className="btn-secondary" onClick={() => setMoving("drop")}><Landmark size={16} /> Drop to safe</button>
-          <button className="btn-secondary" onClick={() => printShift(shift.id)}><Printer size={16} /> X report</button>
+          <button className="btn-secondary" onClick={() => print.shift(shift.id)}><Printer size={16} /> X report</button>
           <button className="btn-primary" onClick={() => setClosing(true)}><Lock size={16} /> Close shift</button>
         </div>
       </div>
@@ -363,6 +362,7 @@ function CloseModal({ shift, onClose, onClosed }: { shift: CashShift; onClose: (
 }
 
 function CloseResult({ shift, onClose }: { shift: CashShift; onClose: () => void }) {
+  const print = usePrint();
   return (
     <Modal
       open
@@ -371,7 +371,7 @@ function CloseResult({ shift, onClose }: { shift: CashShift; onClose: () => void
       size="sm"
       footer={
         <>
-          <button className="btn-secondary" onClick={() => printShift(shift.id)}><Printer size={16} /> Print Z report</button>
+          <button className="btn-secondary" onClick={() => print.shift(shift.id)}><Printer size={16} /> Print Z report</button>
           <button className="btn-primary" onClick={onClose}>Done</button>
         </>
       }
@@ -398,6 +398,7 @@ function Row({ label, value }: { label: string; value: React.ReactNode }) {
 // --------------------------------------------------------------------------- detail / review
 
 function ShiftDetail({ shift, canReview, onClose, onChange }: { shift: CashShift; canReview: boolean; onClose: () => void; onChange: () => Promise<void> }) {
+  const print = usePrint();
   const toast = useToast();
   const [notes, setNotes] = useState("");
   const review = async () => {
@@ -418,7 +419,7 @@ function ShiftDetail({ shift, canReview, onClose, onChange }: { shift: CashShift
       size="lg"
       footer={
         <>
-          <button className="btn-secondary" onClick={() => printShift(shift.id)}><Printer size={16} /> Print</button>
+          <button className="btn-secondary" onClick={() => print.shift(shift.id)}><Printer size={16} /> Print</button>
           {canReview && <AsyncButton onClick={review} disabled={shift.over_tolerance && !notes.trim()}><CheckCircle2 size={16} /> Mark reviewed</AsyncButton>}
         </>
       }

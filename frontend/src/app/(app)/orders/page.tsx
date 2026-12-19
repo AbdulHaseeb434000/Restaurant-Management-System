@@ -5,6 +5,7 @@ import Link from "next/link";
 import { useState } from "react";
 import { Empty, ErrorBox, PageHeader, Spinner, StatusBadge, useConfirm, useToast } from "@/components/ui";
 import ExportButton from "@/components/ExportButton";
+import { usePrint } from "@/components/PrintProvider";
 import { api } from "@/lib/api";
 import { useAuth } from "@/lib/auth";
 import { dateTime, isoDate, money, ORDER_TYPE_LABEL } from "@/lib/format";
@@ -16,6 +17,7 @@ export default function OrdersPage() {
   const toast = useToast();
   const confirm = useConfirm();
   const { can } = useAuth();
+  const print = usePrint();
   const [status, setStatus] = useState("");
   const [orderType, setOrderType] = useState("");
   const [dateFrom, setDateFrom] = useState(isoDate());
@@ -101,7 +103,7 @@ export default function OrdersPage() {
                   <td>{o.created_by_name ?? "-"}</td>
                   <td className="whitespace-nowrap text-right">
                     <Link href={`/pos?order=${o.id}`} className="btn-ghost btn-sm" title="Open"><Eye size={15} /></Link>
-                    <Link href={`/print/receipt/${o.id}`} target="_blank" className="btn-ghost btn-sm" title="Receipt"><Printer size={15} /></Link>
+                    <button className="btn-ghost btn-sm" title="Print receipt" onClick={() => print.receipt(o.id)} disabled={o.status === "cancelled"}><Printer size={15} /></button>
                     {o.status === "completed" && can("orders.reopen") && (
                       <button className="btn-ghost btn-sm" title="Reopen" onClick={() => reopen(o)}><RotateCcw size={15} /></button>
                     )}

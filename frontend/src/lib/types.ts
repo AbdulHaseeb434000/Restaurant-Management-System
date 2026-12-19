@@ -904,3 +904,21 @@ export interface OnlineOrdersSummary {
   ai_configured: boolean;
   whatsapp_configured: boolean;
 }
+
+// ------------------------------------------------------------------ network printing
+
+export interface ReceiptPrinterInfo {
+  available: boolean;
+  device_id: number | null;
+  name: string;
+  paper_width: number;
+}
+
+export interface PrintResult {
+  printed: boolean;
+  reason: "" | "no_printer" | "error";
+  error: string;
+  device_id: number | null;
+  device_name: string;
+  drawer_opened: boolean;
+}

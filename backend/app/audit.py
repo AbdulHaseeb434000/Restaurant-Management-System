@@ -50,6 +50,7 @@ ACTIONS: dict[str, str] = {
     "device.delete": "Device deleted",
     "device.pair": "KDS screen paired",
     "device.unpair": "KDS screen unpaired",
+    "drawer.open": "Cash drawer opened with a receipt",
     "station.create": "Kitchen station added",
     "station.update": "Kitchen station changed",
     "station.delete": "Kitchen station deleted",
