@@ -35,6 +35,8 @@ export interface AppSettings {
   require_schedule_for_clock_in: boolean;
   require_clock_in_for_till: boolean;
   weekly_overtime_hours: number;
+  insights_enabled: boolean;
+  insights_time: string;
 }
 
 export interface RecipeLine {

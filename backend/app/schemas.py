@@ -84,6 +84,8 @@ class SettingsBase(BaseModel):
     require_schedule_for_clock_in: bool = False
     require_clock_in_for_till: bool = False
     weekly_overtime_hours: Annotated[Decimal, Field(ge=0, le=168), PlainSerializer(lambda v: float(v), return_type=float, when_used="json")] = Decimal(48)
+    insights_enabled: bool = True
+    insights_time: str = Field(default="07:00", pattern=r"^([01]\d|2[0-3]):[0-5]\d$")
 
 
 class SettingsOut(SettingsBase, ORM):

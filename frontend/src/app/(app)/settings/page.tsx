@@ -183,6 +183,32 @@ export default function SettingsPage() {
           />
         </div>
       </div>
+      <div className="card mt-6 p-5">
+        <h3 className="font-semibold">AI morning brief</h3>
+        <p className="mb-4 text-sm text-slate-500">
+          Each morning the AI writes a short brief on the dashboard for managers: yesterday against the same day last week, stock to
+          reorder, and unusual discounts, voids or cash over/short. Managers can also refresh it any time. It needs an AI provider set
+          up on the server. Save settings to apply.
+        </p>
+        <div className="grid gap-4 sm:grid-cols-3">
+          <Field label="Time (each morning)">
+            <input
+              className="input"
+              type="time"
+              value={form.insights_time}
+              disabled={!form.insights_enabled}
+              onChange={(e) => set("insights_time", e.target.value)}
+            />
+          </Field>
+        </div>
+        <div className="mt-4">
+          <Toggle
+            checked={form.insights_enabled}
+            onChange={(v) => setForm({ ...form, insights_enabled: v })}
+            label="Prepare the brief automatically every morning"
+          />
+        </div>
+      </div>
       <div className="card mt-6 grid gap-4 p-5 sm:grid-cols-3">
         <h3 className="font-semibold sm:col-span-3">Change my password</h3>
         <Field label="Current password"><input className="input" type="password" value={pw.current_password} onChange={(e) => setPw({ ...pw, current_password: e.target.value })} /></Field>

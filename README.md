@@ -39,8 +39,8 @@ A restaurant management app for dine-in, take-away and delivery. It covers a POS
 | **Expenses** | Operating expenses by category (rent, salaries, utilities, …). Used in the P&L. |
 | **Staff schedule** | Plan weekly shifts per person (time, break, position, note). New shifts are drafts until a manager publishes the week; staff only see published shifts. Copy last week as drafts, see planned hours per person and per day, and an estimated labour cost from each person's hourly rate (managers only). |
 | **Time clock** | Staff clock in and out, and start and end breaks, from the Time Clock page. Entries link to the rostered shift, flag late arrivals and early leaving (grace minutes in Settings) and list any cash shift opened while clocked in. Managers see who is on the clock, clock people in or out, correct or add entries with a reason (kept on the entry), approve hours, and get a timesheet with scheduled vs worked hours, weekly overtime and no-shows. Optional settings: only allow clock-in near a rostered shift, and only allow opening a till while clocked in. Work shifts are separate from cash shifts. |
-| **Users & roles** | Six built-in roles (admin, manager, cashier, waiter, kitchen, storekeeper) plus any you add. Admin edits what each role can do on **Roles & Permissions** (35 permissions in groups, including *Take reservations and run the waitlist*); changes apply on the user's next action. Admin always has everything; managing users, roles and backups stays admin-only. Every API endpoint and every screen checks permissions. |
-| **Audit log** | Price changes, modifier group changes (option up-charges), discounts, voids, reservation cancels and no-shows, cancels, reopens, removed payments, stock adjustments, PO approvals and cancels, cash shift close and review (over / short), user and role changes, settings changes, AI approvals and rejections, and backup restores are recorded with who, when, and before / after values. Admin and manager read it on **Audit Log** with date, action, staff/AI and text filters. Entries can't be edited or deleted. |
+| **Users & roles** | Six built-in roles (admin, manager, cashier, waiter, kitchen, storekeeper) plus any you add. Admin edits what each role can do on **Roles & Permissions** (37 permissions in groups, including *Take reservations and run the waitlist*); changes apply on the user's next action. Admin always has everything; managing users, roles and backups stays admin-only. Every API endpoint and every screen checks permissions. |
+| **Audit log** | Price changes, modifier group changes (option up-charges), discounts, voids, reservation cancels and no-shows, cancels, reopens, removed payments, stock adjustments, PO approvals and cancels, cash shift close and review (over / short), user and role changes, settings changes, AI approvals and rejections, AI morning brief runs, and backup restores are recorded with who, when, and before / after values. Admin and manager read it on **Audit Log** with date, action, staff/AI and text filters. Entries can't be edited or deleted. |
 | **Settings** | Restaurant name, address and phone for receipts, currency, tax %, dine-in service charge %, default delivery fee and receipt footer. |
 
 ### Reports (26)
@@ -54,7 +54,7 @@ Each report runs for any date range and has a chart, totals, CSV export and prin
 
 > In the P&L, **food cost follows the inventory method**: value issued from store to kitchen, or the recipe cost of the dishes sold.
 
-The **dashboard** shows today's sales, average order value, open orders, table occupancy, kitchen queue, active deliveries, low-stock count, a 7-day sales chart, the order-type split, collections and top items.
+The **dashboard** shows the **AI Insights** morning brief (managers, see below), today's sales, average order value, open orders, table occupancy, kitchen queue, active deliveries, low-stock count, a 7-day sales chart, the order-type split, collections and top items.
 
 ### AI Business Analyst ("Ask AI", admin and manager)
 Ask questions about the business in plain language, e.g. *"Was I profitable last month?"* or *"Which items sold best this week and which didn't sell?"*. The analyst is an agent built with the OpenAI Agents SDK. It picks the right reports, runs them for the period you mean and answers with the figures, listing the reports it read (each one opens the full report for that period).
@@ -77,6 +77,21 @@ Two agents look at your data and **suggest** actions. Each suggestion waits on t
 - **You stay in control.** The agents' only "write" tool saves a suggestion; their other tools read through the same read-only transactions as Ask AI. Before approving you can edit the quantities, costs or new price, or reject with a reason. Approval runs as you, with your role's permissions, in one transaction: if it fails (e.g. the supplier was deactivated), nothing is kept and the suggestion stays pending.
 - **Audit trail.** Every suggestion keeps its history: who ran the agent, the agent's reason, edits before approval, who approved or rejected it and when, failed approvals, and the purchase order it created.
 - **Setup:** the same `OPENAI_API_KEY` and `ANALYST_MODEL` as Ask AI. Without a key, existing suggestions can still be approved or rejected.
+
+### AI morning brief ("AI Insights" on the dashboard, admin and manager)
+Each morning an **Insights Agent** writes a few short cards at the top of the dashboard about yesterday and what needs doing today:
+
+- **Sales:** yesterday against the same weekday last week (orders, sales, average order value, discounts) and yesterday's top items.
+- **Stock:** ingredients at or below their reorder level, the suggested order and its cost, and whether an AI purchase suggestion is already waiting.
+- **Unusual activity:** discounts and voids/cancellations per staff member against their own usual day (daily average over the previous 28 days; flagged when there are 2 or more and at least double the usual), and cash shifts over/short beyond the tolerance in Settings.
+
+Each card has a button to the right screen: *Review AI Approvals*, *Ask the Inventory Agent*, *Raise a purchase order*, the matching report for the right dates, or *Cash Shifts*. The links are built by the app from a fixed list; the AI only picks which one.
+
+- **Figures are checked.** The agent's tools run the existing reports through read-only transactions, and the app works out the differences and percentages itself. When the agent publishes, every number in a card must match a figure the tools returned; a card with an unknown number is sent back to be fixed, and after two tries it is left out (the dashboard says how many were left out).
+- **When:** every morning at the time in *Settings → AI morning brief* (default 07:00, can be switched off). A failed run is retried 30 minutes later, up to 3 times. Managers can press **Refresh** any time; once today's brief exists, the schedule doesn't run again that day. Only one run happens at a time.
+- **Who:** permission *See the AI morning brief and refresh it* (managers by default, editable on Roles & Permissions). Each run is in the Audit Log as *AI morning brief run* (source: AI).
+- **Off or offline:** without `OPENAI_API_KEY` the section says AI Insights are off. If the provider can't be reached, the error is shown and the last good brief stays on screen.
+- **Setup:** the same `OPENAI_API_KEY`, `ANALYST_MODEL` (and `OPENAI_BASE_URL` / `ANALYST_API`) as Ask AI. `INSIGHTS_SCHEDULER=false` turns the automatic run off on a server (e.g. a second backend instance).
 
 ### Billing rules
 ```
@@ -198,6 +213,7 @@ The tests cover the full dine-in flow (KOTs, partial and full voids, discounts, 
 | `SANDBOX_URL` | *(empty = off; `http://sandbox:8000` in Docker)* | Calculation sandbox the analyst sends pandas code to |
 | `SANDBOX_TOKEN` | *(empty)* | Optional shared secret between backend and sandbox (set the same value for both) |
 | `SANDBOX_TIMEOUT_SECONDS` | `20` | How long the backend waits for the sandbox |
+| `INSIGHTS_SCHEDULER` | `true` | Runs the AI morning brief at the time set in Settings (`false` = only manual refresh) |
 
 ## Project layout
 ```

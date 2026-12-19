@@ -74,6 +74,8 @@ CATALOG: list[Permission] = [
                "The analyst reads the reports this role can run."),
     Permission("ai.reorder", "Reports and AI", "Run the Inventory Agent and decide its reorders"),
     Permission("ai.price_change", "Reports and AI", "Run the Pricing Agent and decide its price changes"),
+    Permission("ai.insights", "Reports and AI", "See the AI morning brief and refresh it",
+               "AI Insights on the dashboard: yesterday's results, stock to reorder and unusual voids, discounts or cash."),
     Permission("audit.view", "Reports and AI", "See the audit log"),
     # Administration (admin only)
     Permission("users.manage", "Administration", "Manage users", "Only the admin role can have this."),
@@ -124,6 +126,7 @@ def _grants() -> dict[str, set[str]]:
         "analyst.use": ("manager",),
         "ai.reorder": _STORE,
         "ai.price_change": ("manager",),
+        "ai.insights": ("manager",),
         "audit.view": ("manager",),
     }
     out: dict[str, set[str]] = {r: set() for r in ("manager", "cashier", "waiter", "kitchen", "storekeeper")}

@@ -84,6 +84,9 @@ class AppSetting(Base):
     require_schedule_for_clock_in: Mapped[bool] = mapped_column(Boolean, default=False, server_default=false())
     require_clock_in_for_till: Mapped[bool] = mapped_column(Boolean, default=False, server_default=false())
     weekly_overtime_hours: Mapped[Decimal] = mapped_column(Numeric(5, 2), default=48, server_default="48")
+    # AI morning brief: run the Insights Agent each day at insights_time (HH:MM, business timezone)
+    insights_enabled: Mapped[bool] = mapped_column(Boolean, default=True, server_default=true())
+    insights_time: Mapped[str] = mapped_column(String(5), default="07:00", server_default="07:00")
 
 
 # --------------------------------------------------------------------------- menu
