@@ -816,3 +816,39 @@ export interface ThisDevice {
   station_ids: number[];
   station_names: string[];
 }
+
+// --------------------------------------------------------------------------- AI Order Assistant
+
+export interface OrderReadLine {
+  /** The words of the pasted text this line came from. */
+  source_text: string;
+  menu_item_id: number;
+  name: string;
+  quantity: number;
+  option_ids: number[];
+  modifiers: { group_name: string; option_name: string; price: number }[];
+  /** Menu price plus option up-charges, from the server (never from the AI). */
+  unit_price: number;
+  notes: string;
+  unsure: boolean;
+  unsure_reason: string;
+}
+
+export interface OrderReadUnmatched {
+  source_text: string;
+  reason: string;
+  candidates: { menu_item_id: number; name: string; price: number }[];
+}
+
+export interface OrderReadResult {
+  order_type: OrderType | null;
+  /** True when the text didn't say and the POS's current type was used. */
+  order_type_guessed: boolean;
+  customer_name: string;
+  customer_phone: string;
+  delivery_address: string;
+  known_customer: boolean;
+  order_notes: string;
+  lines: OrderReadLine[];
+  unmatched: OrderReadUnmatched[];
+}

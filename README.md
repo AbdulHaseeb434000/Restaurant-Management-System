@@ -93,6 +93,13 @@ Each card has a button to the right screen: *Review AI Approvals*, *Ask the Inve
 - **Off or offline:** without `OPENAI_API_KEY` the section says AI Insights are off. If the provider can't be reached, the error is shown and the last good brief stays on screen.
 - **Setup:** the same `OPENAI_API_KEY`, `ANALYST_MODEL` (and `OPENAI_BASE_URL` / `ANALYST_API`) as Ask AI. `INSIGHTS_SCHEDULER=false` turns the automatic run off on a server (e.g. a second backend instance).
 
+### AI Order Assistant ("Paste order" on the POS, anyone who can take orders)
+
+- **Paste, check, place.** A cashier taps *Paste order* on the POS and pastes an order from WhatsApp or a phone note, in English or Roman Urdu, e.g. `2 karahi half, 4 naan, 1 coke 1.5, deliver House 12 Model Town`. The assistant matches each part to real menu items and their size / add-on options, reads quantities, the order type and the customer's name, phone and address, and shows what it found. *Add to cart* puts the lines in the cart as unsaved items; the cashier checks them and saves, sends to the kitchen or takes payment as usual.
+- **It never places an order.** Its tools only read the menu and look up a saved customer by phone, through the same read-only transactions as Ask AI. The draft it returns is checked again by the server: prices come from the menu, unknown or sold-out items, items not sold for the order type, and options that don't belong to an item are caught. A missing required choice (such as size) uses the option's default and is marked *Check* in the cart; parts it could not match are listed above the cart, never dropped silently.
+- **Logged.** Each run adds an *AI read a pasted order* row to the Audit Log (who, outcome, lines matched / unsure / not matched, tokens). The pasted text itself is not stored, since it holds customers' phone numbers and addresses.
+- **Setup:** the same `OPENAI_API_KEY`, `OPENAI_BASE_URL`, `ANALYST_API` and `ANALYST_MODEL` as Ask AI (works with DeepSeek: it uses function calling, not structured-output mode). Without a key the button explains that the assistant is off.
+
 ### Billing rules
 ```
 subtotal        = sum of non-cancelled lines
